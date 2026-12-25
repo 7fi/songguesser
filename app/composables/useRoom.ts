@@ -35,6 +35,7 @@ export type RoomClient = ReturnType<typeof useRoom>
 /** Live connection to a multiplayer room. Reconnects by itself until the room is gone or you leave. */
 export function useRoom(code: string) {
   const view = shallowRef<RoomView | null>(null)
+  /** Songs to guess from when typing. */
   const tracks = shallowRef<Track[]>([])
   const connected = ref(false)
   /** Set when the connection ended for good. */
@@ -115,6 +116,25 @@ export function useRoom(code: string) {
       }
     }
   }
+
+  // Hits are the same for every room, so they're downloaded (and cached) like a file. Starts in the lobby to be ready in time.
+  const hitsNeeded = computed(() => {
+    const settings = view.value?.settings
+    return settings?.source === 'hits' && settings.mode === 'type' ? settings.difficulty : null
+  })
+  watch(hitsNeeded, async (difficulty) => {
+    let stop = false
+    onWatcherCleanup(() => (stop = true))
+    while (difficulty && !stop) {
+      try {
+        const data = await $fetch<GameData>('/api/hits', { query: { difficulty } })
+        if (!stop) tracks.value = data.tracks
+        return
+      } catch {
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+    }
+  })
 
   function send(msg: ClientMessage) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))

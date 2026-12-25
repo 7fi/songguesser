@@ -1,6 +1,7 @@
 import type { Track } from '../types/game'
 import type { RoomSettings, RoomView } from '../types/room'
 import { isDeezerId } from './deezer'
+import { isDifficulty } from './hits'
 
 export const ROOM_CODE_LENGTH = 6
 /** No I, L or O: they're easy to misread when someone reads a code out loud. */
@@ -11,8 +12,10 @@ export const MAX_NAME_LENGTH = 20
 /** Multiple choice needs this many different songs to fill the options. */
 export const CHOICE_OPTIONS = 4
 
-/** Songs per game. */
-export const ROUND_OPTIONS: RoomSettings['rounds'][] = [5, 10, 20, 30, 'all']
+/** Songs per game. There are too many hits to play them all. */
+export function roundOptions(source: RoomSettings['source']): RoomSettings['rounds'][] {
+  return source === 'hits' ? [5, 10, 20, 30] : [5, 10, 20, 30, 'all']
+}
 
 /** Shared songs: how many each player may add. */
 export const SONGS_EACH_OPTIONS = [1, 3, 5, 10]
@@ -24,7 +27,8 @@ export const SECONDS_OPTIONS = {
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
-  source: 'link',
+  source: 'hits',
+  difficulty: 'medium',
   place: 'remote',
   songsEach: 3,
   mode: 'type',
@@ -77,11 +81,14 @@ export function notReady<P extends Pick<RoomView['players'][number], 'id' | 'con
 /** Apply an untrusted settings patch, ignoring anything invalid. */
 export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings>): RoomSettings {
   const next = { ...current }
-  if (patch.source === 'link' || patch.source === 'shared') next.source = patch.source
+  if (patch.source === 'hits' || patch.source === 'link' || patch.source === 'shared') next.source = patch.source
+  if (isDifficulty(patch.difficulty)) next.difficulty = patch.difficulty
   if (patch.place === 'remote' || patch.place === 'local') next.place = patch.place
   if (SONGS_EACH_OPTIONS.includes(patch.songsEach!)) next.songsEach = patch.songsEach!
   if (patch.mode === 'type' || patch.mode === 'choice') next.mode = patch.mode
-  if (ROUND_OPTIONS.includes(patch.rounds!)) next.rounds = patch.rounds!
+  const rounds = roundOptions(next.source)
+  if (rounds.includes(patch.rounds!)) next.rounds = patch.rounds!
+  else if (!rounds.includes(next.rounds)) next.rounds = 30
   if (typeof patch.searchArtists === 'boolean') next.searchArtists = patch.searchArtists
   if (patch.audio === 'everyone' || patch.audio === 'host') next.audio = patch.audio
 

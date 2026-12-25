@@ -6,9 +6,11 @@ export interface Track {
   albumArt?: string
 }
 
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'impossible'
+
 export interface GameData {
   title: string
-  type: 'playlist' | 'artist'
+  type: 'playlist' | 'artist' | 'hits'
   tracks: Track[]
 }
 
