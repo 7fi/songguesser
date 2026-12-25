@@ -9,6 +9,7 @@ Guess songs from short clips, with friends or on your own. Play the built-in hit
 - **Everyone adds songs:** instead of a playlist, each player secretly adds a few songs in the lobby. Works with both modes above, in one of two ways:
   - **On everyone's device:** whoever added a song sits it out while the others guess.
   - **On the host's device only:** add songs from your phones, then guess together on one screen for a shared score. It shows who added each song, so they know to stay quiet.
+- **Daily challenge:** five hits, the same for everyone that day, guessed by typing the title. Each has fewer streams than the last: one from each difficulty, with Impossible split in two. You get one go, changing at your own midnight, and progress is saved in your browser, along with your streak of days finished. You can share your result without giving the songs away.
 - **Play on this device:** the typing game, alone or as a group around one screen.
 
 For playlist and artist links, Spotify supplies the track list; audio comes from Deezer's free 30s previews (Spotify no longer gives new apps preview clips).
