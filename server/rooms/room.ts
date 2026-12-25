@@ -1,4 +1,4 @@
-import type { GameData, GuessResult, Track } from '../../shared/types/game'
+import type { Difficulty, GameData, GuessResult, Track } from '../../shared/types/game'
 import type {
   ClientMessage,
   EntryStatus,
@@ -9,6 +9,7 @@ import type {
   ServerMessage,
   TeamResult,
 } from '../../shared/types/room'
+import { hitsTitle, limitPerArtist } from '../../shared/utils/hits'
 import { normalizeTitle, sameSong } from '../../shared/utils/normalize'
 import {
   CHOICE_OPTIONS,
@@ -113,6 +114,8 @@ export interface RoomState {
   queue: string[]
   /** Songs already used in this room, picked last in later games. */
   played: string[]
+  /** The same for hits, which outlast a change of playlist. */
+  playedHits: string[]
   next: { trackId: string; previewUrl: string; decoys?: Track[] } | null
   /** When the current phase moves on by itself. Null in the lobby, while waiting on the host, or with nobody connected. */
   deadline: number | null
@@ -134,6 +137,8 @@ export interface RoomPlatform {
   setAlarm(at: number | null): void
   /** The room expired: drop it and anything stored for it. */
   destroy(): void
+  /** The built-in hit songs. `get` finds one from any difficulty. */
+  hits: { list(difficulty: Difficulty): Track[]; get(id: string): Track | undefined }
   findPreview(track: Track): Promise<string | null>
   /** Wrong answers to go with a song from the shared playlist. */
   findDecoys(track: Track): Promise<Track[]>
@@ -158,6 +163,7 @@ export function newRoomState(code: string): RoomState {
     gameId: 0,
     queue: [],
     played: [],
+    playedHits: [],
     next: null,
     deadline: null,
     emptySince: Date.now(),
@@ -179,6 +185,7 @@ export class Room {
     // Missing from rooms saved before these existed
     state.kicked ??= []
     state.submissions ??= []
+    state.playedHits ??= []
     state.team ??= newTeam()
     state.settings = { ...DEFAULT_SETTINGS, ...state.settings }
     this.indexTracks()
@@ -280,6 +287,16 @@ export class Room {
     return this.state.settings.source === 'shared'
   }
 
+  private get hits(): boolean {
+    return this.state.settings.source === 'hits'
+  }
+
+  /** Every song the next game could use. */
+  private pool(): Track[] {
+    if (this.shared) return this.sharedTracks()
+    return this.hits ? this.platform.hits.list(this.state.settings.difficulty) : this.tracks
+  }
+
   private get local(): boolean {
     return isLocal(this.state.settings)
   }
@@ -319,7 +336,7 @@ export class Room {
   /** Any song this room knows about. */
   private track(id: string): Track | undefined {
     return (
-      this.byId.get(id) ??
+      (this.hits ? this.platform.hits.get(id) : this.byId.get(id)) ??
       this.state.submissions.find((x) => x.track.id === id)?.track ??
       this.state.round?.extras?.find((t) => t.id === id)
     )
@@ -366,7 +383,7 @@ export class Room {
     // Pick up a game that paused because everyone was gone
     if (s.deadline === null && (s.phase === 'loading' || (s.phase === 'reveal' && !this.local))) s.deadline = Date.now() + 2000
 
-    if (s.settings.mode === 'type' && !this.shared && s.phase !== 'lobby' && s.phase !== 'finished') this.sendTracks(conn)
+    if (s.phase !== 'lobby' && s.phase !== 'finished') this.sendTracks(conn)
     this.commit()
   }
 
@@ -458,8 +475,8 @@ export class Room {
           if (!this.local && this.connected().length < 2) {
             return this.send(conn, { type: 'error', message: 'You need someone else to guess your songs.' })
           }
-        } else if (!s.playlist) return this.send(conn, { type: 'error', message: 'Add a playlist first.' })
-        if (!this.shared && s.settings.mode === 'choice' && !this.hasEnoughForChoice()) {
+        } else if (!this.hits && !s.playlist) return this.send(conn, { type: 'error', message: 'Add a playlist first.' })
+        if (!this.shared && !this.hits && s.settings.mode === 'choice' && !this.hasEnoughForChoice()) {
           return this.send(conn, {
             type: 'error',
             message: `Multiple choice needs at least ${CHOICE_OPTIONS} different songs.`,
@@ -512,18 +529,22 @@ export class Room {
 
   private startGame() {
     const s = this.state
-    const played = new Set(s.played)
-    const ids = shuffle((this.shared ? this.sharedTracks() : this.tracks).map((t) => t.id))
+    const played = new Set(this.hits ? s.playedHits : s.played)
+    const songs = shuffle(this.pool())
+    const fresh = songs.filter((t) => !played.has(t.id))
+    const repeats = songs.filter((t) => played.has(t.id))
+    let ids = [...fresh, ...repeats].map((t) => t.id)
+    // The queue is saved after every change, so keep only as many of the thousands of hits as a game could get through
+    if (this.hits) ids = [...limitPerArtist(fresh), ...limitPerArtist(repeats)].slice(0, Number(s.settings.rounds) + MAX_MISSES).map((t) => t.id)
     s.gameId++
-    s.queue = [...ids.filter((id) => !played.has(id)), ...ids.filter((id) => played.has(id))]
+    s.queue = ids
     s.next = null
     s.round = null
     s.totalRounds = this.shared || s.settings.rounds === 'all' ? ids.length : Math.min(s.settings.rounds, ids.length)
     this.pruneDisconnected()
     for (const p of s.players) p.score = 0
     s.team = newTeam()
-    // The shared playlist is a secret: its players search every song there is instead
-    if (s.settings.mode === 'type' && !this.shared) for (const conn of this.platform.connections()) if (conn.playerId) this.sendTracks(conn)
+    for (const conn of this.platform.connections()) if (conn.playerId) this.sendTracks(conn)
     return this.startRound(1)
   }
 
@@ -548,7 +569,8 @@ export class Room {
       round.pickers = s.submissions.filter((x) => sameSong(x.track, track)).map(({ token, name }) => ({ token, name }))
       round.extras = s.next.decoys ?? []
     }
-    s.played = [...s.played.filter((id) => id !== round.trackId), round.trackId]
+    const played = this.hits ? 'playedHits' : 'played'
+    s[played] = [...s[played].filter((id) => id !== round.trackId), round.trackId]
     s.next = null
     s.deadline = Date.now() + READY_TIMEOUT_MS
     this.commit()
@@ -622,7 +644,7 @@ export class Room {
     const titles = new Set([normalizeTitle(answer.name)])
     const round = this.state.round!
     // Other people's songs are only a fallback: showing them as wrong options would give them away for later rounds
-    const others = this.shared ? [...shuffle(round.extras ?? []), ...shuffle(this.sharedTracks())] : shuffle(this.tracks)
+    const others = this.shared ? [...shuffle(round.extras ?? []), ...shuffle(this.sharedTracks())] : shuffle(this.pool())
     for (const t of others) {
       if (options.length === CHOICE_OPTIONS) break
       const title = normalizeTitle(t.name)
@@ -753,7 +775,7 @@ export class Room {
           entry.stage++
         }
       } else {
-        const track = this.shared ? parseSong(msg.track) : this.byId.get(msg.trackId)
+        const track = this.shared ? parseSong(msg.track) : this.track(msg.trackId)
         if (!track) return
         if (this.shared && !this.track(track.id)) (round.extras ??= []).push(track)
         if (sameSong(track, answer)) {
@@ -812,7 +834,7 @@ export class Room {
       you: playerId,
       hostId: s.hostId,
       settings: s.settings,
-      playlist: s.playlist,
+      playlist: this.playlistView(),
       songs: this.shared && me ? this.songsBy(me) : [],
       team: this.local ? s.team : null,
       phase: s.phase,
@@ -849,11 +871,20 @@ export class Room {
     }
   }
 
+  private playlistView(): PlaylistSummary | null {
+    const { settings, playlist } = this.state
+    if (this.shared) return null
+    if (!this.hits) return playlist
+    return { title: hitsTitle(settings.difficulty), type: 'hits', count: this.pool().length }
+  }
+
   private guessView(g: Entry['guesses'][number]): GuessResult {
     return g.kind === 'skip' ? g : { kind: g.kind, track: publicTrack(this.track(g.trackId)!) }
   }
 
+  /** The songs players can guess from when typing. Only for links: anyone can download the hits, and shared songs are a secret. */
   private sendTracks(conn: RoomConnection) {
+    if (this.state.settings.mode !== 'type' || this.state.settings.source !== 'link') return
     this.send(conn, { type: 'tracks', tracks: this.tracks.map(publicTrack) })
   }
 

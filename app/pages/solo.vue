@@ -1,16 +1,22 @@
 <script setup lang="ts">
+const source = ref<'hits' | 'link'>('hits')
+const difficulty = ref<Difficulty>('medium')
 const url = ref('')
+const canStart = computed(() => source.value === 'hits' || !!url.value.trim())
 const loading = ref(false)
 const error = ref<string | null>(null)
 const gameData = useGameData()
 const searchArtists = useSearchArtists()
 
 async function load() {
-  if (!url.value.trim() || loading.value) return
+  if (!canStart.value || loading.value) return
   loading.value = true
   error.value = null
   try {
-    gameData.value = await $fetch<GameData>('/api/game', { method: 'POST', body: { url: url.value } })
+    gameData.value =
+      source.value === 'hits'
+        ? await $fetch<GameData>('/api/hits', { query: { difficulty: difficulty.value } })
+        : await $fetch<GameData>('/api/game', { method: 'POST', body: { url: url.value } })
     await navigateTo('/play')
   } catch (e) {
     error.value = errorMessage(e)
@@ -29,7 +35,17 @@ async function load() {
     </p>
 
     <form class="card" @submit.prevent="load">
-      <label class="field">
+      <SegmentedControl
+        v-model="source"
+        label="Songs"
+        :disabled="loading"
+        :options="[
+          { value: 'hits', label: 'Hits' },
+          { value: 'link', label: 'Spotify link' },
+        ]"
+      />
+      <DifficultyPicker v-if="source === 'hits'" v-model="difficulty" :disabled="loading" />
+      <label v-else class="field">
         Spotify playlist or artist link
         <input
           v-model="url"
@@ -41,11 +57,11 @@ async function load() {
         />
       </label>
       <ToggleSetting v-model="searchArtists">Also match artist names when searching</ToggleSetting>
-      <button class="primary wide" type="submit" :disabled="loading || !url.trim()">
+      <button class="primary wide" type="submit" :disabled="loading || !canStart">
         {{ loading ? 'Loading…' : 'Start' }}
       </button>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="loading" class="hint">Fetching tracks from Spotify… artists with big catalogs can take a few seconds.</p>
+      <p v-if="loading && source === 'link'" class="hint">Fetching tracks from Spotify… artists with big catalogs can take a few seconds.</p>
     </form>
   </main>
 </template>

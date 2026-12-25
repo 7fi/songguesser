@@ -13,6 +13,7 @@ import {
 } from '../server/rooms/room'
 import type { GameData, Track } from '../shared/types/game'
 import type { ClientMessage, RoomView, ServerMessage } from '../shared/types/room'
+import { limitPerArtist } from '../shared/utils/hits'
 import { normalizeTitle, sameSong } from '../shared/utils/normalize'
 import { CLOSE_FULL, CLOSE_KICKED, CLOSE_REPLACED, MAX_PLAYERS, parseSong } from '../shared/utils/room'
 
@@ -21,6 +22,10 @@ const playlist: GameData = { title: 'Mix', type: 'playlist', tracks }
 
 /** A song as the song search returns it. */
 const song = (n: number, name = `Pick ${n}`): Track => ({ id: `dz${n}`, name, artists: [`Singer ${n}`] })
+
+/** Two hits by each artist, biggest first. Easy is the first 60. */
+const hitSongs: Track[] = Array.from({ length: 400 }, (_, i) => ({ id: `dz${5000 + i}`, name: `Hit ${i}`, artists: [`Star ${i >> 1}`] }))
+const easyHits = hitSongs.slice(0, 60)
 
 class Client implements RoomConnection {
   playerId: string | null = null
@@ -71,6 +76,10 @@ class Harness {
         if (at !== null) this.timer = setTimeout(() => this.room.onAlarm(), Math.max(0, at - Date.now()))
       },
       destroy: () => (this.destroyed = true),
+      hits: {
+        list: (difficulty) => (difficulty === 'easy' ? easyHits : hitSongs),
+        get: (id) => hitSongs.find((t) => t.id === id),
+      },
       findPreview: async (t) => (this.noPreview.has(t.id) ? null : `https://x.dzcdn.net/${t.id}.mp3`),
       findDecoys: async () => this.decoys,
     })
@@ -101,8 +110,12 @@ afterEach(() => vi.useRealTimers())
 
 const wrong = () => tracks.find((t) => t.id !== h.answer)!.id
 
-async function startGame(host: Client, patch: Partial<RoomView['settings']>, others: Client[] = []) {
+async function loadPlaylist(host: Client) {
+  await host.say({ type: 'settings', patch: { source: 'link' } })
   h.room.setPlaylist(host.token, playlist)
+}
+async function startGame(host: Client, patch: Partial<RoomView['settings']>, others: Client[] = []) {
+  await loadPlaylist(host)
   await host.say({ type: 'settings', patch })
   await start(host)
   await allReady([host, ...others])
@@ -138,6 +151,7 @@ describe('lobby', () => {
 
   it('refuses to start without a usable playlist', async () => {
     const a = await h.join('Ann')
+    await a.say({ type: 'settings', patch: { source: 'link' } })
     await a.say({ type: 'start' })
     h.room.setPlaylist(a.token, { ...playlist, tracks: tracks.slice(0, 3) })
     await a.say({ type: 'settings', patch: { mode: 'choice' } })
@@ -155,7 +169,7 @@ describe('lobby', () => {
 describe('ready and kick', () => {
   it('only starts once everyone here is ready, and asks again for the next game', async () => {
     const [a, b, c] = [await h.join('Ann'), await h.join('Bob'), await h.join('Cat')]
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await b.say({ type: 'lobbyReady', ready: true })
     await a.say({ type: 'start' })
     expect(a.view.phase).toBe('lobby')
@@ -234,7 +248,7 @@ describe('multiple choice', () => {
 
   it('ignores answers before the song starts and from another round', async () => {
     const a = await h.join('Ann')
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await a.say({ type: 'settings', patch: { mode: 'choice' } })
     await a.say({ type: 'start' })
     await vi.advanceTimersByTimeAsync(0)
@@ -282,7 +296,7 @@ describe('game flow', () => {
   it('skips songs without audio, never repeats one, and finishes', async () => {
     h.noPreview = new Set(['t0', 't1', 't2'])
     const a = await h.join('Ann')
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await a.say({ type: 'settings', patch: { rounds: 10 } })
     await a.say({ type: 'start' })
     const seen: string[] = []
@@ -303,7 +317,7 @@ describe('game flow', () => {
   it('plays the whole playlist, not counting songs without audio', async () => {
     h.noPreview = new Set(['t2', 't5'])
     const a = await h.join('Ann')
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await a.say({ type: 'settings', patch: { rounds: 'all' } })
     await a.say({ type: 'start' })
     let rounds = 0
@@ -320,7 +334,7 @@ describe('game flow', () => {
 
   it('starts without devices that never load, and lets late joiners in next round', async () => {
     const [a, b] = [await h.join('Ann'), await h.join('Bob')]
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await start(a)
     await vi.advanceTimersByTimeAsync(0)
     await a.say({ type: 'ready', round: 1 })
@@ -354,7 +368,7 @@ describe('game flow', () => {
 
   it('keeps your place if you refresh while a song is loading', async () => {
     const [a, b] = [await h.join('Ann'), await h.join('Bob')]
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await start(a)
     b.drop()
     await a.say({ type: 'ready', round: 1 })
@@ -367,7 +381,7 @@ describe('game flow', () => {
   it('says so when no audio can be found, instead of silently ending', async () => {
     h.noPreview = new Set(tracks.map((t) => t.id))
     const a = await h.join('Ann')
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     await a.say({ type: 'start' })
     expect(a.view.phase).toBe('lobby')
     expect(a.errors[0]).toMatch(/find audio/)
@@ -375,7 +389,7 @@ describe('game flow', () => {
 
   it('drops a lookup from an abandoned game', async () => {
     const a = await h.join('Ann')
-    h.room.setPlaylist(a.token, playlist)
+    await loadPlaylist(a)
     const pending = a.say({ type: 'start' })
     await a.say({ type: 'lobby' })
     await pending
@@ -434,6 +448,103 @@ describe('connections', () => {
     expect(b.me.score).toBe(1000)
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
     expect(a.view.round!.number).toBe(2)
+  })
+})
+
+describe('hits', () => {
+  it('starts without a playlist, using songs of the chosen difficulty', async () => {
+    const a = await h.join('Ann')
+    expect(a.view.playlist).toMatchObject({ type: 'hits', count: 400 })
+    await a.say({ type: 'settings', patch: { difficulty: 'easy', mode: 'choice', rounds: 5 } })
+    expect(a.view.playlist).toEqual({ title: 'Easy hits', type: 'hits', count: 60 })
+    await a.say({ type: 'settings', patch: { difficulty: 'nope' as never } })
+    expect(a.view.settings.difficulty).toBe('easy')
+
+    await start(a)
+    for (let n = 1; n <= 5; n++) {
+      await allReady([a])
+      expect(a.view.round!.total).toBe(5)
+      expect(easyHits.map((t) => t.id)).toContain(h.answer)
+      expect(easyHits).toEqual(expect.arrayContaining(a.view.round!.options!))
+      await a.say({ type: 'pick', round: n, trackId: h.answer })
+      expect(a.view.round!.answer!.id).toBe(h.answer)
+      await a.say({ type: 'next' })
+    }
+    expect(a.view.phase).toBe('finished')
+  })
+
+  it('accepts typed guesses from the list, and does not send the list to players', async () => {
+    const a = await h.join('Ann')
+    await a.say({ type: 'settings', patch: { mode: 'type' } })
+    await start(a)
+    await allReady([a])
+    expect(a.tracks).toBeNull()
+    await a.say({ type: 'guess', round: 1, trackId: hitSongs.find((t) => t.id !== h.answer)!.id })
+    expect(a.view.round!.you).toMatchObject({ status: 'playing', stage: 1 })
+    await a.say({ type: 'guess', round: 1, trackId: h.answer })
+    expect(a.view.round!.you!.status).toBe('correct')
+  })
+
+  it('has no "all songs" option', async () => {
+    const a = await h.join('Ann')
+    await a.say({ type: 'settings', patch: { source: 'link', rounds: 'all' } })
+    expect(a.view.settings.rounds).toBe('all')
+    await a.say({ type: 'settings', patch: { source: 'hits' } })
+    expect(a.view.settings.rounds).toBe(30)
+    await a.say({ type: 'settings', patch: { rounds: 'all' } })
+    expect(a.view.settings.rounds).toBe(30)
+  })
+
+  it('keeps the saved queue short, and does not repeat songs in the next game', async () => {
+    const a = await h.join('Ann')
+    await a.say({ type: 'settings', patch: { difficulty: 'easy', rounds: 5 } })
+    const heard = new Set<string>()
+    for (let game = 0; game < 6; game++) {
+      await start(a)
+      for (let n = 1; n <= 5; n++) {
+        await allReady([a])
+        expect(h.saved.queue.length).toBeLessThan(30)
+        expect(heard).not.toContain(h.answer)
+        heard.add(h.answer)
+        await a.say({ type: 'giveUp', round: n })
+        await a.say({ type: 'next' })
+      }
+      await a.say({ type: 'lobby' })
+    }
+  })
+
+  it('survives being rebuilt from storage mid-round', async () => {
+    const a = await h.join('Ann')
+    await a.say({ type: 'settings', patch: { mode: 'choice' } })
+    await start(a)
+    await allReady([a])
+    h.restart()
+    await a.say({ type: 'pick', round: 1, trackId: h.answer })
+    expect(a.me.score).toBeGreaterThan(0)
+  })
+
+  it('does not use up added songs that were heard as hits before', async () => {
+    const a = await h.join('Ann')
+    const b = await h.join('Bob')
+    await a.say({ type: 'settings', patch: { rounds: 5 } })
+    await start(a)
+    await allReady([a, b])
+    const heard = hitSongs.find((t) => t.id === h.answer)!
+    await a.say({ type: 'lobby' })
+    await a.say({ type: 'settings', patch: { source: 'shared' } })
+    await b.say({ type: 'addSong', track: heard })
+    await a.say({ type: 'addSong', track: song(1) })
+    h.noPreview.add('dz1').add(heard.id)
+    await start(a)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(a.view.phase).toBe('lobby')
+    expect(b.view.songs).toEqual([heard])
+  })
+
+  it('moves songs past an artist’s limit to the end', () => {
+    const by = (id: string, artist: string): Track => ({ id, name: id, artists: [artist] })
+    const list = [by('1', 'A'), by('2', 'A'), by('3', 'A'), by('4', 'B')]
+    expect(limitPerArtist(list, 2).map((t) => t.id)).toEqual(['1', '2', '4', '3'])
   })
 })
 

@@ -8,6 +8,7 @@
     "preview": "wrangler dev --env-file .env",
     "deploy": "nuxt build && wrangler deploy",
     "test": "vitest run",
+    "update-hits": "node scripts/update-hits.ts",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck"
   },

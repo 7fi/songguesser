@@ -1,12 +1,12 @@
 export type RoundStatus = 'loading' | 'guessing' | 'won' | 'lost' | 'done'
 
-/** The loaded playlist/artist, shared between the index and play pages. */
+/** The loaded hits, playlist or artist, shared between the index and play pages. */
 export const useGameData = () => useState<GameData | null>('game-data', () => null)
 
 export function useGame(data: GameData) {
   const player = useClipPlayer()
 
-  const queue = ref<Track[]>(shuffle(data.tracks))
+  const queue = ref<Track[]>(data.type === 'hits' ? limitPerArtist(shuffle(data.tracks)) : shuffle(data.tracks))
   const current = ref<Track | null>(null)
   const stageIndex = ref(0)
   const status = ref<RoundStatus>('loading')
@@ -26,7 +26,7 @@ export function useGame(data: GameData) {
     let p = previewCache.get(t.id)
     if (!p) {
       p = $fetch<{ previewUrl: string | null }>('/api/preview', {
-        query: { isrc: t.isrc, name: t.name, artist: t.artists[0] ?? '' },
+        query: { id: t.id, isrc: t.isrc, name: t.name, artist: t.artists[0] ?? '' },
       })
         .then((r) => r.previewUrl)
         .catch(() => null)

@@ -34,11 +34,11 @@ const join = () =>
 <template>
   <main class="container">
     <h1>Song Guesser</h1>
-    <p class="lede">Guess songs from short clips, from a Spotify playlist or artist or from songs you all pick.</p>
+    <p class="lede">Guess songs from short clips: big hits, a Spotify playlist or artist, or songs you all pick.</p>
 
     <section class="card">
       <h2>Play with friends</h2>
-      <p class="muted">Create a private room and share the link. Play a playlist, or have everyone add songs for the others to guess.</p>
+      <p class="muted">Create a private room and share the link. Play the hits or a playlist, or have everyone add songs for the others to guess.</p>
 
       <label class="field">
         Your name

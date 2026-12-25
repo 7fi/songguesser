@@ -5,6 +5,7 @@ const isHost = computed(() => props.view.hostId === props.view.you)
 const hostName = computed(() => props.view.players.find((p) => p.id === props.view.hostId)?.name ?? 'the host')
 const settings = computed(() => props.view.settings)
 const shared = computed(() => settings.value.source === 'shared')
+const hits = computed(() => settings.value.source === 'hits')
 const local = computed(() => isLocal(settings.value))
 
 const ready = computed(() => props.view.players.find((p) => p.id === props.view.you)?.ready ?? false)
@@ -36,6 +37,7 @@ function setting<K extends keyof RoomSettings>(key: K) {
   })
 }
 const source = setting('source')
+const difficulty = setting('difficulty')
 const place = setting('place')
 const songsEach = setting('songsEach')
 const mode = setting('mode')
@@ -108,11 +110,13 @@ async function loadPlaylist() {
       class="source"
       label="Where they come from"
       :options="[
+        { value: 'hits', label: 'Hits' },
         { value: 'link', label: 'Spotify link' },
-        { value: 'shared', label: 'Everyone adds some' },
+        { value: 'shared', label: 'Everyone adds' },
       ]"
     />
-    <RoomSongs v-if="shared" :room="room" :view="view" />
+    <DifficultyPicker v-if="hits" v-model="difficulty" :count="view.playlist?.count" :disabled="!isHost" />
+    <RoomSongs v-else-if="shared" :room="room" :view="view" />
     <div v-else-if="view.playlist && !changing" class="playlist">
       <div>
         <strong>{{ view.playlist.title }}</strong>
@@ -182,7 +186,7 @@ async function loadPlaylist() {
       :disabled="!isHost"
       :options="SONGS_EACH_OPTIONS.map((n) => ({ value: n, label: String(n) }))"
     />
-    <SegmentedControl v-else v-model="rounds" label="Songs" :disabled="!isHost" :options="ROUND_OPTIONS.map((n) => ({ value: n, label: n === 'all' ? 'All' : String(n) }))" />
+    <SegmentedControl v-else v-model="rounds" label="Songs" :disabled="!isHost" :options="roundOptions(source).map((n) => ({ value: n, label: n === 'all' ? 'All' : String(n) }))" />
     <SegmentedControl
       v-if="isTimed(settings)"
       v-model="seconds"

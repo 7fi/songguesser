@@ -1,15 +1,20 @@
-import type { GameData, GuessResult, Track } from './game'
+import type { Difficulty, GameData, GuessResult, Track } from './game'
 
 export interface RoomSettings {
-  /** `link`: a Spotify playlist or artist the host picks. `shared`: every player adds songs in the lobby. */
-  source: 'link' | 'shared'
+  /**
+   * `hits`: the built-in list of hit songs. `link`: a Spotify playlist or artist the host picks.
+   * `shared`: every player adds songs in the lobby.
+   */
+  source: 'hits' | 'link' | 'shared'
+  /** Hits only: how well-known the songs are. */
+  difficulty: Difficulty
   /** Shared songs only. `remote`: everyone guesses on their own device. `local`: the group guesses together on the host's. */
   place: 'remote' | 'local'
   /** Shared songs only: how many each player may add. */
   songsEach: number
   /** `type`: search for the title, with growing clips. `choice`: tap one of four options, fastest wins. */
   mode: 'type' | 'choice'
-  /** Songs per game, or the whole playlist. Shared games always play everything. */
+  /** Songs per game, or the whole playlist (links only). Shared games always play everything. */
   rounds: number | 'all'
   /** Time limit per round. */
   seconds: number
@@ -82,6 +87,7 @@ export interface RoomView {
   you: string
   hostId: string | null
   settings: RoomSettings
+  /** What the songs come from. Null for shared songs, or until the host loads a link. */
   playlist: PlaylistSummary | null
   /** Shared songs: the ones you've added. Nobody else gets to see them. */
   songs: Track[]

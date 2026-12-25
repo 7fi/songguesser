@@ -4,6 +4,7 @@ import type { GameData, Track } from '../../shared/types/game'
 import { CLOSE_NOT_FOUND, ROOM_PING, ROOM_PONG } from '../../shared/utils/room'
 import { Room, newRoomState, type RoomConnection, type RoomState } from '../rooms/room'
 import { findDecoys, findPreview } from '../utils/deezer'
+import { hits } from '../utils/hits'
 
 /** Tracks are stored in chunks, since a single stored value can't exceed 2 MB. */
 const TRACKS_PER_CHUNK = 1000
@@ -101,6 +102,7 @@ export class GameRoom extends DurableObject {
         void storage.deleteAlarm()
         void storage.deleteAll()
       },
+      hits,
       findPreview: (t) => findPreview({ id: t.id, isrc: t.isrc, name: t.name, artist: t.artists[0] ?? '' }),
       findDecoys,
     })
