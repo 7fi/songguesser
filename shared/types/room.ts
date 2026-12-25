@@ -1,9 +1,15 @@
 import type { GameData, GuessResult, Track } from './game'
 
 export interface RoomSettings {
+  /** `link`: a Spotify playlist or artist the host picks. `shared`: every player adds songs in the lobby. */
+  source: 'link' | 'shared'
+  /** Shared songs only. `remote`: everyone guesses on their own device. `local`: the group guesses together on the host's. */
+  place: 'remote' | 'local'
+  /** Shared songs only: how many each player may add. */
+  songsEach: number
   /** `type`: search for the title, with growing clips. `choice`: tap one of four options, fastest wins. */
   mode: 'type' | 'choice'
-  /** Songs per game, or the whole playlist. */
+  /** Songs per game, or the whole playlist. Shared games always play everything. */
   rounds: number | 'all'
   /** Time limit per round. */
   seconds: number
@@ -32,6 +38,10 @@ export interface RoomPlayerView {
   ready: boolean
   /** Playing in the current round (false for anyone who joined partway through). */
   inRound: boolean
+  /** Shared songs: how many they've added in the lobby. */
+  songs: number
+  /** Shared songs: added the current song, so they sit this round out. */
+  picked: boolean
   /** Finished the current round, right or wrong. */
   done: boolean
   /** Only present once the round is over. */
@@ -43,18 +53,27 @@ export interface RoomRoundView {
   total: number
   /** Null while the server is still looking for the next song. */
   previewUrl: string | null
-  /** Server timestamps; null until every device has loaded the song. */
+  /** Shared songs: names of whoever added this one. */
+  pickedBy: string[]
+  /** Server timestamps; null until every device has loaded the song. `endsAt` stays null if there's no time limit. */
   startsAt: number | null
   endsAt: number | null
   /** Multiple choice only, sent once the round starts. */
   options: Track[] | null
-  /** Your own progress; null if you joined partway through. */
+  /** Your own progress; null if you're not guessing this round. */
   you: { status: EntryStatus; stage: number; guesses: GuessResult[]; pick: string | null; points: number } | null
   /** Sent once the round is over. */
   answer: Track | null
+  /** Null when the host moves on by hand. */
   nextAt: number | null
   /** The next song, so devices can load it during the reveal. */
   preloadUrl: string | null
+}
+
+export interface TeamResult {
+  score: number
+  guessed: number
+  played: number
 }
 
 /** Everything one player can see. The server resends it in full after every change. */
@@ -64,6 +83,10 @@ export interface RoomView {
   hostId: string | null
   settings: RoomSettings
   playlist: PlaylistSummary | null
+  /** Shared songs: the ones you've added. Nobody else gets to see them. */
+  songs: Track[]
+  /** The group's shared result when guessing together on one device, otherwise null. */
+  team: TeamResult | null
   phase: RoomPhase
   players: RoomPlayerView[]
   round: RoomRoundView | null
@@ -75,6 +98,8 @@ export type ClientMessage =
   | { type: 'sync'; sent: number }
   // In the lobby
   | { type: 'lobbyReady'; ready: boolean }
+  | { type: 'addSong'; track: Track }
+  | { type: 'removeSong'; trackId: string }
   // Host only
   | { type: 'kick'; playerId: string }
   | { type: 'settings'; patch: Partial<RoomSettings> }
@@ -84,7 +109,8 @@ export type ClientMessage =
   // In a round. Each names its round so a late message can't leak into the next one.
   | { type: 'ready'; round: number }
   | { type: 'skip'; round: number; to: number }
-  | { type: 'guess'; round: number; trackId: string }
+  /** With shared songs you can guess any song there is, so `track` says which one it was. */
+  | { type: 'guess'; round: number; trackId: string; track?: Track }
   | { type: 'giveUp'; round: number }
   | { type: 'pick'; round: number; trackId: string }
 

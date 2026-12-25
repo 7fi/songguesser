@@ -9,8 +9,15 @@ const players = computed(() =>
 const rank = (score: number) => players.value.filter((p) => p.score > score).length + 1
 
 function status(p: RoomPlayerView): string {
+  if (props.view.phase === 'lobby') {
+    const parts: string[] = []
+    if (props.view.settings.source === 'shared') parts.push(`${p.songs} ${p.songs === 1 ? 'song' : 'songs'}`)
+    if (!p.connected) parts.push('Away')
+    else if (p.id !== props.view.hostId) parts.push(p.ready ? 'Ready' : 'Not ready')
+    return parts.join(' · ')
+  }
   if (!p.connected) return 'Away'
-  if (props.view.phase === 'lobby') return p.id === props.view.hostId ? '' : p.ready ? 'Ready' : 'Not ready'
+  if (p.picked) return 'Picked this one'
   if (props.view.phase === 'playing') return p.done ? 'Done' : p.inRound ? '' : 'Next round'
   if (!p.result) return ''
   if (!p.result.correct) return 'Missed it'

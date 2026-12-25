@@ -1,4 +1,6 @@
+import type { Track } from '../types/game'
 import type { RoomSettings, RoomView } from '../types/room'
+import { isDeezerId } from './deezer'
 
 export const ROOM_CODE_LENGTH = 6
 /** No I, L or O: they're easy to misread when someone reads a code out loud. */
@@ -12,6 +14,9 @@ export const CHOICE_OPTIONS = 4
 /** Songs per game. */
 export const ROUND_OPTIONS: RoomSettings['rounds'][] = [5, 10, 20, 30, 'all']
 
+/** Shared songs: how many each player may add. */
+export const SONGS_EACH_OPTIONS = [1, 3, 5, 10]
+
 /** Time limits per song. Multiple choice can't outlast the 30s previews. */
 export const SECONDS_OPTIONS = {
   type: [30, 60, 90, 120],
@@ -19,6 +24,9 @@ export const SECONDS_OPTIONS = {
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
+  source: 'link',
+  place: 'remote',
+  songsEach: 3,
   mode: 'type',
   rounds: 10,
   seconds: 60,
@@ -44,9 +52,21 @@ export function isRoomCode(code: string): boolean {
   return code.length === ROOM_CODE_LENGTH && [...code].every((c) => ROOM_CODE_ALPHABET.includes(c))
 }
 
-/** In typing mode everyone plays their own clips, so one shared speaker only makes sense for multiple choice. */
+/** Everyone adds songs from their own phone, then the group guesses together on the host's device. */
+export function isLocal(settings: RoomSettings): boolean {
+  return settings.source === 'shared' && settings.place === 'local'
+}
+
+/** A group typing guesses on one device can take as long as it likes. */
+export function isTimed(settings: RoomSettings): boolean {
+  return !(isLocal(settings) && settings.mode === 'type')
+}
+
+/**
+ * Otherwise, typing mode has everyone playing their own clips, so one shared speaker only makes sense for multiple choice.
+ */
 export function isHostAudio(settings: RoomSettings): boolean {
-  return settings.mode === 'choice' && settings.audio === 'host'
+  return isLocal(settings) || (settings.mode === 'choice' && settings.audio === 'host')
 }
 
 /** Who the host is still waiting for. Anyone away doesn't count, so a closed tab can't block the game. */
@@ -57,6 +77,9 @@ export function notReady<P extends Pick<RoomView['players'][number], 'id' | 'con
 /** Apply an untrusted settings patch, ignoring anything invalid. */
 export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings>): RoomSettings {
   const next = { ...current }
+  if (patch.source === 'link' || patch.source === 'shared') next.source = patch.source
+  if (patch.place === 'remote' || patch.place === 'local') next.place = patch.place
+  if (SONGS_EACH_OPTIONS.includes(patch.songsEach!)) next.songsEach = patch.songsEach!
   if (patch.mode === 'type' || patch.mode === 'choice') next.mode = patch.mode
   if (ROUND_OPTIONS.includes(patch.rounds!)) next.rounds = patch.rounds!
   if (typeof patch.searchArtists === 'boolean') next.searchArtists = patch.searchArtists
@@ -66,4 +89,17 @@ export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings
   if (allowed.includes(patch.seconds as number)) next.seconds = patch.seconds!
   else if (next.mode !== current.mode || !allowed.includes(next.seconds)) next.seconds = next.mode === 'type' ? 60 : 20
   return next
+}
+
+const isShortText = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 300
+
+/** Rebuild a song found with the song search from an untrusted message, or null if it isn't one. */
+export function parseSong(raw: unknown): Track | null {
+  const t = raw as Partial<Track> | null
+  if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !isDeezerId(t.id)) return null
+  if (!isShortText(t.name) || !Array.isArray(t.artists) || t.artists.length !== 1 || !isShortText(t.artists[0])) return null
+  const song: Track = { id: t.id, name: t.name, artists: [t.artists[0]] }
+  if (typeof t.isrc === 'string' && /^[A-Z0-9]{12}$/i.test(t.isrc)) song.isrc = t.isrc
+  if (isShortText(t.albumArt) && /^https:\/\/[a-z0-9-]+\.dzcdn\.net\//.test(t.albumArt)) song.albumArt = t.albumArt
+  return song
 }

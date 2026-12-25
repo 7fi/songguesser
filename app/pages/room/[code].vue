@@ -84,11 +84,16 @@ const winners = computed(() => {
       <RoomLobby v-if="view.phase === 'lobby'" :room="room" :view="view" />
 
       <template v-else-if="view.phase === 'finished'">
-        <section class="card center">
+        <section v-if="view.team" class="card center">
+          <p class="muted">Together you guessed</p>
+          <h1>{{ view.team.guessed }} of {{ view.team.played }} songs</h1>
+          <p class="muted">Score {{ view.team.score }}</p>
+        </section>
+        <section v-else class="card center">
           <p class="muted">{{ winners.length > 1 ? 'It’s a tie' : winners.length ? 'Winner' : 'Game over' }}</p>
           <h1>{{ winners.join(' & ') || 'Nobody scored' }}</h1>
         </section>
-        <section class="card scores"><RoomPlayers :view="view" scores /></section>
+        <section v-if="!view.team" class="card scores"><RoomPlayers :view="view" scores /></section>
         <button v-if="isHost" class="primary wide" @click="room.send({ type: 'lobby' })">Play again</button>
         <p v-else class="muted center">Waiting for the host to start another game…</p>
       </template>
