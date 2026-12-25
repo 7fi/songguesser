@@ -15,8 +15,8 @@ export default defineNuxtConfig({
     },
   },
   css: ['~/assets/main.css'],
-  // The game screens rely on Web Audio + in-memory state, so render them client-side only (/solo reads saved settings)
-  routeRules: { '/solo': { ssr: false }, '/play': { ssr: false }, '/room/**': { ssr: false } },
+  // The game screens rely on Web Audio + in-memory state, so render them client-side only (/solo reads saved settings, /daily saved progress)
+  routeRules: { '/solo': { ssr: false }, '/play': { ssr: false }, '/daily': { ssr: false }, '/room/**': { ssr: false } },
   nitro: { experimental: { websocket: true } },
   // `nuxt build` targets Cloudflare Workers (see wrangler.jsonc). `nuxt dev` runs on Node with in-memory rooms.
   $production: {

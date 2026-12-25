@@ -4,6 +4,14 @@ const code = ref('')
 const busy = ref<'create' | 'join' | null>(null)
 const error = ref<string | null>(null)
 
+const dailyHint = ref('Five hits that get harder. New songs every day.')
+onMounted(() => {
+  const streak = readStreak()
+  const days = streakDays(streak, localDate())
+  if (streak?.last === localDate()) dailyHint.value = `Done for today. 🔥 ${days}-day streak.`
+  else if (days) dailyHint.value = `Today’s songs are ready. Keep your 🔥 ${days}-day streak going.`
+})
+
 async function run(action: 'create' | 'join', getCode: () => Promise<string>) {
   if (busy.value || !name.value.trim()) return
   unlockAudio()
@@ -35,6 +43,14 @@ const join = () =>
   <main class="container">
     <h1>Song Guesser</h1>
     <p class="lede">Guess songs from short clips: big hits, a Spotify playlist or artist, or songs you all pick.</p>
+
+    <NuxtLink to="/daily" class="card link">
+      <div>
+        <h2>Daily challenge</h2>
+        <p class="muted">{{ dailyHint }}</p>
+      </div>
+      <span aria-hidden="true">→</span>
+    </NuxtLink>
 
     <section class="card">
       <h2>Play with friends</h2>
@@ -69,7 +85,7 @@ const join = () =>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </section>
 
-    <NuxtLink to="/solo" class="card solo">
+    <NuxtLink to="/solo" class="card link">
       <div>
         <h2>Play on this device</h2>
         <p class="muted">On your own, or together around one screen.</p>
@@ -132,7 +148,7 @@ form {
 .error {
   margin: 12px 0 0;
 }
-.solo {
+.link {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -140,7 +156,7 @@ form {
   color: inherit;
   text-decoration: none;
 }
-.solo:hover {
+.link:hover {
   border-color: var(--muted);
 }
 </style>
