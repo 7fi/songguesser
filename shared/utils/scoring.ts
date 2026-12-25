@@ -1,0 +1,14 @@
+/** Clip lengths (seconds) for typing mode. */
+export const STAGES = [0.1, 0.5, 1, 3, 10, 30]
+
+/** Typing mode: points for getting it at each clip length. */
+export const POINTS = [6, 5, 4, 3, 2, 1]
+
+const MAX_CHOICE_POINTS = 1000
+const MIN_CHOICE_POINTS = 200
+
+/** Multiple choice: full points for an instant answer, falling steadily to the minimum at the buzzer. */
+export function choicePoints(elapsedMs: number, durationMs: number): number {
+  const t = Math.min(1, Math.max(0, elapsedMs / durationMs))
+  return Math.round(MAX_CHOICE_POINTS - (MAX_CHOICE_POINTS - MIN_CHOICE_POINTS) * t)
+}

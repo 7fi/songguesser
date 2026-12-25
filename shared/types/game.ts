@@ -11,3 +11,8 @@ export interface GameData {
   type: 'playlist' | 'artist'
   tracks: Track[]
 }
+
+export type GuessResult =
+  | { kind: 'skip' }
+  | { kind: 'wrong'; track: Track }
+  | { kind: 'correct'; track: Track }

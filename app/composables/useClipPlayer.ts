@@ -1,7 +1,23 @@
 let ctx: AudioContext | null = null
+/** True while the browser is blocking sound until the user taps something. */
+const audioLocked = ref(false)
+
 function audioContext(): AudioContext {
-  if (!ctx) ctx = new AudioContext()
+  if (!ctx) {
+    const ac = (ctx = new AudioContext())
+    // Let iPhones play sound even with the ring switch on silent (Safari 16.4+)
+    const session = (navigator as { audioSession?: { type: string } }).audioSession
+    if (session) session.type = 'playback'
+    const update = () => (audioLocked.value = ac.state !== 'running')
+    ac.addEventListener('statechange', update)
+    update()
+  }
   return ctx
+}
+
+/** Call from a click/tap handler so sound can start later without one (e.g. when a multiplayer round begins). */
+export function unlockAudio() {
+  audioContext().resume().catch(() => {})
 }
 
 const FADE = 0.005 // 5ms fades avoid clicks on very short clips
@@ -18,6 +34,8 @@ export function useClipPlayer() {
   let startOffset = 0
   let source: AudioBufferSourceNode | null = null
   let raf = 0
+  let loadId = 0
+  let playId = 0
   const cache = new Map<string, Promise<AudioBuffer>>()
 
   function fetchBuffer(previewUrl: string): Promise<AudioBuffer> {
@@ -41,31 +59,44 @@ export function useClipPlayer() {
 
   async function load(previewUrl: string) {
     stop()
-    buffer = await fetchBuffer(previewUrl)
-    startOffset = findAudioStart(buffer)
+    buffer = null
+    const id = ++loadId
+    const loaded = await fetchBuffer(previewUrl)
     cache.delete(previewUrl) // don't hold on to old buffers
+    if (id !== loadId) return // a newer load took over
+    buffer = loaded
+    startOffset = findAudioStart(buffer)
   }
 
-  async function play(seconds: number) {
+  /**
+   * Play the first `seconds` of the song. With `at` (a Date.now() timestamp) playback is lined up with that moment:
+   * it waits if it's in the future, or joins partway through if it has already passed.
+   */
+  async function play(seconds: number, at?: number) {
     if (!buffer) return
     const ac = audioContext()
-    if (ac.state === 'suspended') await ac.resume()
     stop()
+    const id = playId
+    if (ac.state !== 'running') await ac.resume()
+    if (id !== playId || !buffer) return // stopped or replaced while waiting for permission
 
-    const duration = Math.min(seconds, buffer.duration - startOffset)
+    const lead = at === undefined ? 0 : (at - Date.now()) / 1000
+    const skipped = Math.max(0, -lead)
+    const duration = Math.min(seconds, buffer.duration - startOffset) - skipped
+    if (duration <= 0) return
     const src = ac.createBufferSource()
     src.buffer = buffer
     const gain = ac.createGain()
     src.connect(gain).connect(ac.destination)
 
-    const t0 = ac.currentTime + 0.01
+    const t0 = ac.currentTime + Math.max(0.01, lead)
     const fade = Math.min(FADE, duration / 4)
     gain.gain.setValueAtTime(0, t0)
     gain.gain.linearRampToValueAtTime(1, t0 + fade)
     gain.gain.setValueAtTime(1, t0 + duration - fade)
     gain.gain.linearRampToValueAtTime(0, t0 + duration)
 
-    src.start(t0, startOffset, duration)
+    src.start(t0, startOffset + skipped, duration)
     src.onended = () => {
       if (source === src) {
         source = null
@@ -88,6 +119,7 @@ export function useClipPlayer() {
   }
 
   function stop() {
+    playId++
     cancelAnimationFrame(raf)
     if (source) {
       const s = source
@@ -105,7 +137,7 @@ export function useClipPlayer() {
 
   onBeforeUnmount(stop)
 
-  return { isPlaying, progress, elapsed, load, preload, play, stop }
+  return { isPlaying, progress, elapsed, audioLocked, load, preload, play, stop }
 }
 
 /** Skip leading silence so a 0.1s clip actually contains music. */

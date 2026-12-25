@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
-    "preview": "nuxt preview",
+    "preview": "wrangler dev --env-file .env",
+    "deploy": "nuxt build && wrangler deploy",
+    "test": "vitest run",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck"
   },
@@ -15,7 +17,10 @@
     "vue-router": "^5.5.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
     "typescript": "^6.0.3",
-    "vue-tsc": "^3.3.14"
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.3.14",
+    "wrangler": "^4.177.0"
   }
 }
