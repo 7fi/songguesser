@@ -5,12 +5,12 @@ export function normalizeText(s: string): string {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ') // keep letters of every script, or all Korean titles would look the same
     .trim()
 }
 
 const VERSION_SUFFIX =
-  /\s*(?:-\s+|\(|\[)\s*(?:[^)\]]*\b(?:remaster(?:ed)?|live|version|edit|mix|remix|mono|stereo|demo|acoustic|deluxe|bonus|feat\.?|ft\.?|with|from|explicit|clean|radio)\b[^)\]]*)(?:\)|\])?\s*$/i
+  /\s*(?:-\s+|\(|\[)\s*(?:[^)\]]*\b(?:remaster(?:ed)?|live|version|edit|mix|remix|mono|stereo|demo|acoustic|deluxe|bonus|feat\.?|ft\.?|with|from|explicit|clean|radio|instrumental|extended|slowed|sped)\b[^)\]]*)(?:\)|\])?\s*$/i
 
 /** Strip "- Remastered 2011", "(feat. X)", "[Live]" etc. so versions of a song compare equal. */
 export function normalizeTitle(title: string): string {

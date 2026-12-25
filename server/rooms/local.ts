@@ -1,6 +1,6 @@
 import type { GameData, Track } from '../../shared/types/game'
 import { ROOM_PING, ROOM_PONG } from '../../shared/utils/room'
-import { findPreview } from '../utils/deezer'
+import { findDecoys, findPreview } from '../utils/deezer'
 import { Room, newRoomState, type RoomConnection } from './room'
 import type { RoomHandle } from './handle'
 
@@ -25,7 +25,8 @@ export class LocalRoom implements RoomHandle {
         clearTimeout(this.timer)
         onDestroy()
       },
-      findPreview: (t: Track) => findPreview({ isrc: t.isrc, name: t.name, artist: t.artists[0] ?? '' }),
+      findPreview: (t: Track) => findPreview({ id: t.id, isrc: t.isrc, name: t.name, artist: t.artists[0] ?? '' }),
+      findDecoys,
     })
     this.room.resume()
   }

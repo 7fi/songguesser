@@ -4,11 +4,16 @@ const props = defineProps<{ room: RoomClient; view: RoomView }>()
 const isHost = computed(() => props.view.hostId === props.view.you)
 const hostName = computed(() => props.view.players.find((p) => p.id === props.view.hostId)?.name ?? 'the host')
 const settings = computed(() => props.view.settings)
+const shared = computed(() => settings.value.source === 'shared')
+const local = computed(() => isLocal(settings.value))
 
 const ready = computed(() => props.view.players.find((p) => p.id === props.view.you)?.ready ?? false)
 const waitingFor = computed(() => notReady(props.view.players, props.view.hostId))
 const startHint = computed(() => {
-  if (!props.view.playlist) return 'Add a playlist to start.'
+  if (shared.value) {
+    if (!props.view.players.some((p) => p.songs)) return 'Add some songs to start.'
+    if (!local.value && props.view.players.filter((p) => p.connected).length < 2) return 'You need someone else to guess your songs.'
+  } else if (!props.view.playlist) return 'Add a playlist to start.'
   const [first, ...others] = waitingFor.value
   if (!first) return ''
   if (!others.length) return `Waiting for ${first.name} to be ready…`
@@ -30,6 +35,9 @@ function setting<K extends keyof RoomSettings>(key: K) {
     set: (value) => props.room.send({ type: 'settings', patch: { [key]: value } }),
   })
 }
+const source = setting('source')
+const place = setting('place')
+const songsEach = setting('songsEach')
 const mode = setting('mode')
 const rounds = setting('rounds')
 const seconds = setting('seconds')
@@ -93,8 +101,19 @@ async function loadPlaylist() {
   </section>
 
   <section class="card">
-    <h2>Playlist</h2>
-    <div v-if="view.playlist && !changing" class="playlist">
+    <h2>Songs</h2>
+    <SegmentedControl
+      v-if="isHost"
+      v-model="source"
+      class="source"
+      label="Where they come from"
+      :options="[
+        { value: 'link', label: 'Spotify link' },
+        { value: 'shared', label: 'Everyone adds some' },
+      ]"
+    />
+    <RoomSongs v-if="shared" :room="room" :view="view" />
+    <div v-else-if="view.playlist && !changing" class="playlist">
       <div>
         <strong>{{ view.playlist.title }}</strong>
         <p class="muted">{{ view.playlist.count }} songs</p>
@@ -120,6 +139,24 @@ async function loadPlaylist() {
 
   <section class="card settings">
     <h2>Game settings</h2>
+    <template v-if="shared">
+      <SegmentedControl
+        v-model="place"
+        label="Guess on"
+        :disabled="!isHost"
+        :options="[
+          { value: 'remote', label: 'Everyone’s device' },
+          { value: 'local', label: 'Host’s device only' },
+        ]"
+      />
+      <p class="muted explain">
+        {{
+          local
+            ? `For playing in the same room: add songs from your own phones, then guess together on ${isHost ? 'this device' : `${hostName}’s device`}. It shows who picked each song, so they know to stay quiet.`
+            : 'Whoever picked a song sits it out while everyone else guesses.'
+        }}
+      </p>
+    </template>
     <SegmentedControl
       v-model="mode"
       label="Mode"
@@ -131,13 +168,23 @@ async function loadPlaylist() {
     />
     <p class="muted explain">
       {{
-        mode === 'type'
+        local && mode === 'choice'
+          ? 'The faster you pick the right title together, the more you score, but a wrong pick ends the round.'
+          : mode === 'type'
           ? 'Clips grow from 0.1s to 30s at your own pace. Guessing on a shorter clip scores more.'
           : 'The song plays for everyone at once. The faster you tap the right title, the more you score, but a wrong tap ends your round.'
       }}
     </p>
-    <SegmentedControl v-model="rounds" label="Songs" :disabled="!isHost" :options="ROUND_OPTIONS.map((n) => ({ value: n, label: n === 'all' ? 'All' : String(n) }))" />
     <SegmentedControl
+      v-if="shared"
+      v-model="songsEach"
+      label="Songs each"
+      :disabled="!isHost"
+      :options="SONGS_EACH_OPTIONS.map((n) => ({ value: n, label: String(n) }))"
+    />
+    <SegmentedControl v-else v-model="rounds" label="Songs" :disabled="!isHost" :options="ROUND_OPTIONS.map((n) => ({ value: n, label: n === 'all' ? 'All' : String(n) }))" />
+    <SegmentedControl
+      v-if="isTimed(settings)"
       v-model="seconds"
       label="Time per song"
       :disabled="!isHost"
@@ -146,7 +193,7 @@ async function loadPlaylist() {
     <ToggleSetting v-if="mode === 'type'" v-model="searchArtists" :disabled="!isHost">
       Also match artist names when searching
     </ToggleSetting>
-    <template v-else>
+    <template v-else-if="!local">
       <SegmentedControl
         v-model="audio"
         label="Play music on"
@@ -205,6 +252,9 @@ p {
 }
 .error {
   margin-top: 10px;
+}
+.source {
+  margin-bottom: 14px;
 }
 .settings {
   display: grid;

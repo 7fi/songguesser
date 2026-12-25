@@ -1,5 +1,14 @@
 <script setup lang="ts">
-const props = defineProps<{ tracks: Track[]; disabled?: boolean; searchArtists?: boolean }>()
+const props = defineProps<{
+  tracks: Track[]
+  disabled?: boolean
+  searchArtists?: boolean
+  /** Search every song there is instead of just `tracks`. */
+  catalogue?: boolean
+  /** With `catalogue`: list remixes, live takes etc. separately. */
+  versions?: boolean
+  placeholder?: string
+}>()
 const emit = defineEmits<{ guess: [track: Track] }>()
 
 const query = ref('')
@@ -16,7 +25,14 @@ const index = computed(() =>
   })),
 )
 
+const { results, searching, error } = useSongSearch(query, () => ({
+  enabled: props.catalogue,
+  artists: props.searchArtists,
+  versions: props.versions,
+}))
+
 const matches = computed(() => {
+  if (props.catalogue) return query.value.trim() ? results.value : []
   const q = normalizeText(query.value)
   if (!q) return []
   const words = q.split(' ')
@@ -40,6 +56,8 @@ watch(active, async () => {
   dropdown.value?.querySelector('li.active')?.scrollIntoView({ block: 'nearest' })
 })
 
+// Rows highlight on mousemove, not mouseenter: the list often opens under a resting pointer, and Enter should still
+// pick the top result
 function choose(track: Track) {
   emit('guess', track)
   query.value = ''
@@ -59,7 +77,7 @@ function onKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     const t = matches.value[active.value]
-    if (t) choose(t)
+    if (t && !searching.value) choose(t)
   } else if (e.key === 'Escape') {
     open.value = false
   }
@@ -75,7 +93,7 @@ defineExpose({ focus: () => input.value?.focus() })
       v-model="query"
       type="text"
       :disabled="disabled"
-      :placeholder="searchArtists ? 'Know it? Start typing the title or artist…' : 'Know it? Start typing the title…'"
+      :placeholder="placeholder ?? (searchArtists ? 'Know it? Start typing the title or artist…' : 'Know it? Start typing the title…')"
       autocomplete="off"
       spellcheck="false"
       role="combobox"
@@ -85,7 +103,7 @@ defineExpose({ focus: () => input.value?.focus() })
       @blur="open = false"
       @keydown="onKeydown"
     />
-    <ul v-if="open && matches.length" ref="dropdown" class="dropdown" role="listbox">
+    <ul v-if="open && matches.length" ref="dropdown" class="dropdown" :class="{ stale: searching }" role="listbox">
       <li
         v-for="(t, i) in matches"
         :key="t.id"
@@ -93,13 +111,18 @@ defineExpose({ focus: () => input.value?.focus() })
         :aria-selected="i === active"
         :class="{ active: i === active }"
         @mousedown.prevent="choose(t)"
-        @mouseenter="active = i"
+        @mousemove="active = i"
       >
-        <span class="title">{{ t.name }}</span>
-        <span class="artist">{{ t.artists.join(', ') }}</span>
+        <img v-if="catalogue && t.albumArt" :src="t.albumArt" alt="" />
+        <div>
+          <span class="title">{{ t.name }}</span>
+          <span class="artist">{{ t.artists.join(', ') }}</span>
+        </div>
       </li>
     </ul>
-    <p v-else-if="open && query.trim() && !matches.length" class="none">No matching songs on this list.</p>
+    <p v-else-if="open && query.trim() && !matches.length" class="none">
+      {{ error ?? (searching ? 'Searching…' : catalogue ? 'No songs found.' : 'No matching songs on this list.') }}
+    </p>
   </div>
 </template>
 
@@ -139,12 +162,27 @@ input:disabled {
   z-index: 10;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
 }
+/* Results for what was typed a moment ago */
+.dropdown.stale {
+  color: var(--muted);
+}
 li {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   padding: 8px 12px;
   border-radius: 6px;
   cursor: pointer;
+}
+li div {
+  display: grid;
+  min-width: 0;
+}
+li img {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 4px;
 }
 li.active {
   background: var(--accent-soft);
