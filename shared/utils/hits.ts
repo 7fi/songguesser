@@ -1,4 +1,5 @@
 import type { Difficulty, Track } from '../types/game'
+import { POINTS } from './scoring'
 
 /** Each level includes the ones before it. How big a hit has to be for each is set in `scripts/update-hits.ts`. */
 export const DIFFICULTIES: { value: Difficulty; label: string; hint: string }[] = [
@@ -11,6 +12,10 @@ export const DIFFICULTIES: { value: Difficulty; label: string; hint: string }[] 
 export function isDifficulty(v: unknown): v is Difficulty {
   return DIFFICULTIES.some((d) => d.value === v)
 }
+
+/** Songs in a game of hits on one device. Rooms choose their own number. */
+export const HITS_SONGS = 5
+export const MAX_HITS_SCORE = HITS_SONGS * POINTS[0]!
 
 /** The biggest stars have dozens of hits each, so no game gets more than this from one of them. */
 export const HITS_PER_ARTIST = 2

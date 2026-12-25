@@ -6,7 +6,11 @@ export const useGameData = () => useState<GameData | null>('game-data', () => nu
 export function useGame(data: GameData) {
   const player = useClipPlayer()
 
-  const queue = ref<Track[]>(data.type === 'hits' ? limitPerArtist(shuffle(data.tracks)) : shuffle(data.tracks))
+  const isHits = data.type === 'hits'
+  const newQueue = () => (isHits ? limitPerArtist(shuffle(data.tracks)) : shuffle(data.tracks))
+
+  // For hits this is far more than one game needs, so songs without audio can be replaced
+  const queue = ref<Track[]>(newQueue())
   const current = ref<Track | null>(null)
   const stageIndex = ref(0)
   const status = ref<RoundStatus>('loading')
@@ -19,6 +23,13 @@ export function useGame(data: GameData) {
 
   const stageSeconds = computed(() => STAGES[stageIndex.value]!)
   const isOver = computed(() => status.value === 'won' || status.value === 'lost')
+  /** Songs left after this one. */
+  const remaining = computed(() =>
+    isHits ? Math.max(0, HITS_SONGS - roundsPlayed.value - (isOver.value ? 0 : 1)) : queue.value.length,
+  )
+  const highScore = ref(data.difficulty ? readHighScore(data.difficulty) : 0)
+  /** Whether this game beat your high score. Only known once it's finished. */
+  const newHighScore = ref(false)
 
   // Preview URL lookups, cached so prefetching isn't wasted
   const previewCache = new Map<string, Promise<string | null>>()
@@ -37,7 +48,7 @@ export function useGame(data: GameData) {
 
   function prefetchNext() {
     const next = queue.value[0]
-    if (!next) return
+    if (!next || !remaining.value) return
     resolvePreview(next).then((url) => url && player.preload(url))
   }
 
@@ -49,7 +60,7 @@ export function useGame(data: GameData) {
     stageIndex.value = 0
     current.value = null
 
-    while (queue.value.length) {
+    while (queue.value.length && !(isHits && roundsPlayed.value >= HITS_SONGS)) {
       const track = queue.value.shift()!
       const url = await resolvePreview(track)
       previewCache.delete(track.id)
@@ -71,12 +82,29 @@ export function useGame(data: GameData) {
     status.value = 'done'
   }
 
+  /** Start over with a fresh pick of songs. */
+  async function playAgain() {
+    queue.value = newQueue()
+    score.value = 0
+    roundsPlayed.value = 0
+    roundsWon.value = 0
+    skippedNoPreview.value = 0
+    newHighScore.value = false
+    await startRound()
+  }
+
   function endRound(won: boolean) {
     status.value = won ? 'won' : 'lost'
     roundsPlayed.value++
     if (won) {
       roundsWon.value++
       score.value += POINTS[stageIndex.value]!
+    }
+    // Saved as soon as the last song is over, in case the player leaves without opening the final score
+    if (data.difficulty && roundsPlayed.value === HITS_SONGS && score.value > highScore.value) {
+      highScore.value = score.value
+      newHighScore.value = true
+      saveHighScore(data.difficulty, score.value)
     }
     // Reveal: play the full 30s preview
     player.play(30)
@@ -140,9 +168,12 @@ export function useGame(data: GameData) {
     roundsPlayed,
     roundsWon,
     skippedNoPreview,
-    remaining: computed(() => queue.value.length),
+    remaining,
+    highScore,
+    newHighScore,
     error,
     startRound,
+    playAgain,
     submitGuess,
     skip,
     jumpToStage,

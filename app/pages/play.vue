@@ -7,8 +7,9 @@ definePageMeta({
 
 const data = useGameData().value!
 const game = useGame(data)
-const { player, status, current, stageIndex, stageSeconds, guesses, isOver, score, roundsWon, roundsPlayed, remaining, skippedNoPreview } = game
+const { player, status, current, stageIndex, stageSeconds, guesses, isOver, score, roundsWon, roundsPlayed, remaining, highScore, newHighScore, skippedNoPreview } = game
 const { isPlaying, progress, elapsed } = player
+const isHits = data.type === 'hits'
 const pointsWon = computed(() => POINTS[stageIndex.value])
 const guessInput = useTemplateRef<{ focus: () => void }>('guessInput')
 const searchArtists = useSearchArtists()
@@ -21,6 +22,11 @@ function onGuess(track: Track) {
 
 async function next() {
   await game.startRound()
+  guessInput.value?.focus()
+}
+
+async function playAgain() {
+  await game.playAgain()
   guessInput.value?.focus()
 }
 
@@ -44,15 +50,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <header>
       <NuxtLink to="/solo" class="back">← New game</NuxtLink>
       <h1>{{ data.title }}</h1>
-      <p class="stats">
+      <p v-if="isHits" class="stats">
+        <template v-if="status !== 'done'">Song {{ HITS_SONGS - remaining }} of {{ HITS_SONGS }} · Score <strong>{{ score }}</strong><template v-if="highScore"> · </template></template>
+        <template v-if="highScore">High score <strong>{{ highScore }}</strong></template>
+      </p>
+      <p v-else class="stats">
         Score <strong>{{ score }}</strong> · {{ roundsWon }}/{{ roundsPlayed }} guessed ·
         {{ remaining }} songs left
       </p>
     </header>
 
-    <StagePills :stage="stageIndex" :guesses="guesses" :active="status === 'guessing'" @jump="game.jumpToStage" />
+    <StagePills v-if="status !== 'done'" :stage="stageIndex" :guesses="guesses" :active="status === 'guessing'" @jump="game.jumpToStage" />
 
     <section v-if="status === 'loading'" class="card center muted">Finding a song…</section>
+
+    <section v-else-if="status === 'done' && isHits" class="card center">
+      <p class="total">{{ score }}<span class="muted"> / {{ MAX_HITS_SCORE }}</span></p>
+      <p v-if="newHighScore" class="new-high-score">New high score!</p>
+      <p class="muted">You guessed {{ roundsWon }} of {{ roundsPlayed }}.</p>
+      <div class="buttons">
+        <button class="primary" @click="playAgain">Play again</button>
+        <button @click="navigateTo('/solo')">Change difficulty</button>
+      </div>
+    </section>
 
     <section v-else-if="status === 'done'" class="card center">
       <h2>That's every song!</h2>
@@ -87,14 +107,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
       </section>
       <section v-else-if="isOver" class="controls">
-        <button class="primary wide" @click="next">Next song →</button>
+        <button class="primary wide" @click="next">{{ isHits && !remaining ? 'See your score →' : 'Next song →' }}</button>
       </section>
     </template>
 
     <p v-if="skippedNoPreview" class="footnote">
       {{ skippedNoPreview }} song(s) skipped because no audio preview was found.
     </p>
-    <p class="footnote">Tip: press Space to play the clip.</p>
+    <p v-if="status !== 'done'" class="footnote">Tip: press Space to play the clip.</p>
   </main>
 </template>
 
@@ -110,6 +130,20 @@ header h1 {
 }
 .stats strong {
   color: var(--text);
+}
+.total {
+  margin: 0;
+  font-size: 48px;
+  font-weight: 700;
+}
+.total span {
+  font-size: 24px;
+  font-weight: 400;
+}
+.new-high-score {
+  margin: 4px 0 0;
+  font-weight: 700;
+  color: var(--accent);
 }
 .controls {
   display: grid;
