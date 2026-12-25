@@ -1,83 +1,146 @@
 <script setup lang="ts">
-const url = ref('')
-const loading = ref(false)
+const name = usePlayerName()
+const code = ref('')
+const busy = ref<'create' | 'join' | null>(null)
 const error = ref<string | null>(null)
-const gameData = useGameData()
 
-async function load() {
-  if (!url.value.trim() || loading.value) return
-  loading.value = true
+async function run(action: 'create' | 'join', getCode: () => Promise<string>) {
+  if (busy.value || !name.value.trim()) return
+  unlockAudio()
+  busy.value = action
   error.value = null
   try {
-    gameData.value = await $fetch<GameData>('/api/game', { method: 'POST', body: { url: url.value } })
-    await navigateTo('/play')
-  } catch (e: any) {
-    error.value = e?.data?.message ?? e?.message ?? 'Something went wrong.'
+    const room = await getCode()
+    savePlayerName(name.value.trim())
+    setJoinedRoom(room)
+    await navigateTo(`/room/${room}`)
+  } catch (e) {
+    error.value = errorMessage(e)
   } finally {
-    loading.value = false
+    busy.value = null
   }
 }
+
+const create = () => run('create', async () => (await $fetch<{ code: string }>('/api/rooms', { method: 'POST' })).code)
+
+const join = () =>
+  run('join', async () => {
+    const { exists } = await $fetch<{ exists: boolean }>(`/api/rooms/${code.value}`)
+    if (!exists) throw new Error('No room with that code. Check it and try again.')
+    return code.value
+  })
 </script>
 
 <template>
   <main class="container">
     <h1>Song Guesser</h1>
-    <p class="lede">
-      Paste a Spotify <strong>playlist</strong> or <strong>artist</strong> link. You'll hear 0.1s of a song, then 0.5s,
-      1s, 3s, 10s and 30s. Guess it as early as you can.
-    </p>
+    <p class="lede">Pick a Spotify playlist or artist and guess the songs from short clips.</p>
 
-    <form @submit.prevent="load">
-      <input
-        v-model="url"
-        type="url"
-        placeholder="https://open.spotify.com/playlist/…"
-        autofocus
-        :disabled="loading"
-      />
-      <button class="primary" type="submit" :disabled="loading || !url.trim()">
-        {{ loading ? 'Loading…' : 'Start' }}
+    <section class="card">
+      <h2>Play with friends</h2>
+      <p class="muted">Everyone plays on their own device. Create a private room and share the link.</p>
+
+      <label class="field">
+        Your name
+        <input v-model="name" class="text-input" type="text" :maxlength="MAX_NAME_LENGTH" autocomplete="nickname" />
+      </label>
+      <button class="primary wide" :disabled="!!busy || !name.trim()" @click="create">
+        {{ busy === 'create' ? 'Creating…' : 'Create a room' }}
       </button>
-    </form>
-    <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="loading" class="hint">Fetching tracks from Spotify… artists with big catalogs can take a few seconds.</p>
+
+      <div class="or">or join one</div>
+
+      <form @submit.prevent="join">
+        <input
+          :value="code"
+          class="text-input code"
+          type="text"
+          placeholder="ROOM CODE"
+          aria-label="Room code"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          @input="code = ($event.target as HTMLInputElement).value = normalizeRoomCode(($event.target as HTMLInputElement).value)"
+        />
+        <button type="submit" :disabled="!!busy || !name.trim() || code.length < ROOM_CODE_LENGTH">
+          {{ busy === 'join' ? 'Joining…' : 'Join' }}
+        </button>
+      </form>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+    </section>
+
+    <NuxtLink to="/solo" class="card solo">
+      <div>
+        <h2>Play on this device</h2>
+        <p class="muted">On your own, or together around one screen.</p>
+      </div>
+      <span aria-hidden="true">→</span>
+    </NuxtLink>
   </main>
 </template>
 
 <style scoped>
 h1 {
   font-size: 40px;
-  margin: 40px 0 8px;
+  margin: 24px 0 8px;
   letter-spacing: -0.02em;
+}
+h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.card p.muted {
+  margin: 0;
+  line-height: 1.5;
 }
 .lede {
   color: var(--muted);
   line-height: 1.5;
+  margin: 0 0 24px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 form {
   display: flex;
   gap: 8px;
-  margin-top: 24px;
 }
-input {
+.code {
   flex: 1;
-  min-width: 0;
-  padding: 14px 16px;
-  font-size: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  outline: none;
-}
-input:focus {
-  border-color: var(--accent);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
 }
 .error {
-  color: var(--danger);
+  margin: 12px 0 0;
 }
-.hint {
-  color: var(--muted);
-  font-size: 14px;
+.solo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.solo:hover {
+  border-color: var(--muted);
 }
 </style>

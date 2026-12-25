@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-01',
   devtools: { enabled: true },
@@ -13,6 +15,15 @@ export default defineNuxtConfig({
     },
   },
   css: ['~/assets/main.css'],
-  // The game screen relies on Web Audio + in-memory state, so render it client-side only
-  routeRules: { '/play': { ssr: false } },
+  // The game screens rely on Web Audio + in-memory state, so render them client-side only (/solo reads saved settings)
+  routeRules: { '/solo': { ssr: false }, '/play': { ssr: false }, '/room/**': { ssr: false } },
+  nitro: { experimental: { websocket: true } },
+  // `nuxt build` targets Cloudflare Workers (see wrangler.jsonc). `nuxt dev` runs on Node with in-memory rooms.
+  $production: {
+    nitro: {
+      preset: 'cloudflare_module',
+      entry: fileURLToPath(new URL('./server/cloudflare/entry.ts', import.meta.url)),
+      cloudflare: { deployConfig: true },
+    },
+  },
 })

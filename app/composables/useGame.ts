@@ -1,24 +1,7 @@
-export const STAGES = [0.1, 0.5, 1, 3, 10, 30] as const
-export const POINTS = [6, 5, 4, 3, 2, 1]
-
-export type GuessResult =
-  | { kind: 'skip' }
-  | { kind: 'wrong'; track: Track }
-  | { kind: 'correct'; track: Track }
-
 export type RoundStatus = 'loading' | 'guessing' | 'won' | 'lost' | 'done'
 
 /** The loaded playlist/artist, shared between the index and play pages. */
 export const useGameData = () => useState<GameData | null>('game-data', () => null)
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j]!, a[i]!]
-  }
-  return a
-}
 
 export function useGame(data: GameData) {
   const player = useClipPlayer()

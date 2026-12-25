@@ -34,7 +34,7 @@ async function getToken(): Promise<string> {
 async function spotify<T>(pathOrUrl: string, query?: Record<string, string | number>): Promise<T> {
   const token = await getToken()
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : API + pathOrUrl
-  return (await $fetch(url, { headers: { Authorization: `Bearer ${token}` }, query })) as T
+  return (await $fetch<unknown, string>(url, { headers: { Authorization: `Bearer ${token}` }, query })) as T
 }
 
 function statusOf(err: unknown): number | undefined {
