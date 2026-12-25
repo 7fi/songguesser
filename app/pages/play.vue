@@ -7,7 +7,7 @@ definePageMeta({
 
 const data = useGameData().value!
 const game = useGame(data)
-const { player, status, current, stageIndex, stageSeconds, guesses, isOver, score, roundsWon, roundsPlayed, remaining, highScore, newHighScore, skippedNoPreview } = game
+const { player, status, current, stageIndex, stageSeconds, guesses, isOver, score, roundsWon, roundsPlayed, results, remaining, highScore, newHighScore, skippedNoPreview } = game
 const { isPlaying, progress, elapsed } = player
 const isHits = data.type === 'hits'
 const pointsWon = computed(() => POINTS[stageIndex.value])
@@ -64,15 +64,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <section v-if="status === 'loading'" class="card center muted">Finding a song…</section>
 
-    <section v-else-if="status === 'done' && isHits" class="card center">
-      <p class="total">{{ score }}<span class="muted"> / {{ MAX_HITS_SCORE }}</span></p>
-      <p v-if="newHighScore" class="new-high-score">New high score!</p>
-      <p class="muted">You guessed {{ roundsWon }} of {{ roundsPlayed }}.</p>
-      <div class="buttons">
-        <button class="primary" @click="playAgain">Play again</button>
-        <button @click="navigateTo('/solo')">Change difficulty</button>
-      </div>
-    </section>
+    <template v-else-if="status === 'done' && isHits">
+      <section class="card center">
+        <p class="total">{{ score }}<span class="muted"> / {{ MAX_HITS_SCORE }}</span></p>
+        <p v-if="newHighScore" class="new-high-score">New high score!</p>
+        <p class="muted">You guessed {{ roundsWon }} of {{ roundsPlayed }}.</p>
+        <div class="buttons">
+          <button class="primary" @click="playAgain">Play again</button>
+          <button @click="navigateTo('/solo')">Change difficulty</button>
+        </div>
+      </section>
+      <SongResults :results="results" />
+    </template>
 
     <section v-else-if="status === 'done'" class="card center">
       <h2>That's every song!</h2>

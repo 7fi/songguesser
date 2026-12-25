@@ -18,6 +18,7 @@ export function useGame(data: GameData) {
   const score = ref(0)
   const roundsPlayed = ref(0)
   const roundsWon = ref(0)
+  const results = ref<SongResult[]>([])
   const skippedNoPreview = ref(0)
   const error = ref<string | null>(null)
 
@@ -88,6 +89,7 @@ export function useGame(data: GameData) {
     score.value = 0
     roundsPlayed.value = 0
     roundsWon.value = 0
+    results.value = []
     skippedNoPreview.value = 0
     newHighScore.value = false
     await startRound()
@@ -96,10 +98,10 @@ export function useGame(data: GameData) {
   function endRound(won: boolean) {
     status.value = won ? 'won' : 'lost'
     roundsPlayed.value++
-    if (won) {
-      roundsWon.value++
-      score.value += POINTS[stageIndex.value]!
-    }
+    const points = won ? POINTS[stageIndex.value]! : 0
+    if (won) roundsWon.value++
+    score.value += points
+    results.value.push({ track: current.value!, won, points, seconds: stageSeconds.value })
     // Saved as soon as the last song is over, in case the player leaves without opening the final score
     if (data.difficulty && roundsPlayed.value === HITS_SONGS && score.value > highScore.value) {
       highScore.value = score.value
@@ -167,6 +169,7 @@ export function useGame(data: GameData) {
     score,
     roundsPlayed,
     roundsWon,
+    results,
     skippedNoPreview,
     remaining,
     highScore,

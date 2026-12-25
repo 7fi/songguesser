@@ -16,6 +16,15 @@ export interface GameData {
   tracks: Track[]
 }
 
+/** How a song in typing mode ended, for the list on the final screen. */
+export interface SongResult {
+  track: Track
+  won: boolean
+  points: number
+  /** Length of the last clip heard. */
+  seconds: number
+}
+
 export type GuessResult =
   | { kind: 'skip' }
   | { kind: 'wrong'; track: Track }
