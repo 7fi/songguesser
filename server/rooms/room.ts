@@ -12,12 +12,14 @@ import { normalizeTitle, sameSong } from '../../shared/utils/normalize'
 import {
   CHOICE_OPTIONS,
   CLOSE_FULL,
+  CLOSE_KICKED,
   CLOSE_REPLACED,
   DEFAULT_SETTINGS,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
   isHostAudio,
   mergeSettings,
+  notReady,
 } from '../../shared/utils/room'
 import { POINTS, STAGES, choicePoints } from '../../shared/utils/scoring'
 import { shuffle } from '../../shared/utils/shuffle'
@@ -45,6 +47,7 @@ interface Player {
   token: string
   name: string
   score: number
+  ready: boolean
   connected: boolean
   disconnectedAt: number | null
 }
@@ -79,6 +82,8 @@ export interface RoomState {
   settings: RoomSettings
   playlist: PlaylistSummary | null
   players: Player[]
+  /** Tokens of players the host removed, so they can't come straight back. */
+  kicked: string[]
   phase: RoomPhase
   round: Round | null
   totalRounds: number
@@ -119,6 +124,7 @@ export function newRoomState(code: string): RoomState {
     settings: { ...DEFAULT_SETTINGS },
     playlist: null,
     players: [],
+    kicked: [],
     phase: 'lobby',
     round: null,
     totalRounds: 0,
@@ -143,6 +149,8 @@ export class Room {
     private tracks: Track[],
     private platform: RoomPlatform,
   ) {
+    // Missing from rooms saved before kicking existed
+    state.kicked ??= []
     this.indexTracks()
   }
 
@@ -173,7 +181,12 @@ export class Room {
 
     switch (msg.type) {
       case 'leave':
-        return this.leave(conn, player)
+        return this.removePlayer(player, 1000, 'Left')
+      case 'lobbyReady':
+        if (this.state.phase !== 'lobby') return
+        player.ready = msg.ready === true
+        return this.commit()
+      case 'kick':
       case 'settings':
       case 'start':
       case 'next':
@@ -238,6 +251,7 @@ export class Room {
     const s = this.state
     if (typeof token !== 'string' || token.length < 16 || token.length > 100) return
     if (conn.playerId) return
+    if (s.kicked.includes(token)) return conn.close(CLOSE_KICKED, 'Removed by the host')
 
     let player = s.players.find((p) => p.token === token)
     if (!player) {
@@ -247,6 +261,7 @@ export class Room {
         token,
         name: this.uniqueName(rawName),
         score: 0,
+        ready: false,
         connected: true,
         disconnectedAt: null,
       }
@@ -270,16 +285,17 @@ export class Room {
     this.commit()
   }
 
-  private leave(conn: RoomConnection, player: Player) {
+  private removePlayer(player: Player, closeCode: number, reason: string) {
     const s = this.state
-    conn.playerId = null
+    const conns = this.platform.connections().filter((c) => c.playerId === player.id)
+    for (const conn of conns) conn.playerId = null
     s.players = s.players.filter((p) => p !== player)
     if (s.round) delete s.round.entries[player.id]
     if (s.ownerId === player.id) s.ownerId = null
     if (s.hostId === player.id) s.hostId = (this.connected()[0] ?? s.players[0])?.id ?? null
     s.ownerId ??= s.hostId
     if (!this.connected().length) s.emptySince ??= Date.now()
-    conn.close(1000, 'Left')
+    for (const conn of conns) conn.close(closeCode, reason)
     this.checkProgress()
     this.commit()
   }
@@ -329,9 +345,16 @@ export class Room {
   // -------------------------------------------------------------------------
   // Host controls
 
-  private async onHostMessage(conn: RoomConnection, msg: Extract<ClientMessage, { type: 'settings' | 'start' | 'next' | 'lobby' }>) {
+  private async onHostMessage(conn: RoomConnection, msg: Extract<ClientMessage, { type: 'kick' | 'settings' | 'start' | 'next' | 'lobby' }>) {
     const s = this.state
     switch (msg.type) {
+      case 'kick': {
+        const target = s.players.find((p) => p.id === msg.playerId)
+        if (s.phase !== 'lobby' || !target || target.id === s.hostId) return
+        s.kicked.push(target.token)
+        return this.removePlayer(target, CLOSE_KICKED, 'Removed by the host')
+      }
+
       case 'settings':
         if (s.phase !== 'lobby' || !msg.patch || typeof msg.patch !== 'object') return
         s.settings = mergeSettings(s.settings, msg.patch)
@@ -345,6 +368,9 @@ export class Room {
             type: 'error',
             message: `Multiple choice needs at least ${CHOICE_OPTIONS} different songs.`,
           })
+        }
+        if (notReady(s.players, s.hostId).length) {
+          return this.send(conn, { type: 'error', message: 'Not everyone is ready yet.' })
         }
         return this.startGame()
 
@@ -366,7 +392,10 @@ export class Room {
     s.next = null
     s.queue = []
     s.deadline = null
-    for (const p of s.players) p.score = 0
+    for (const p of s.players) {
+      p.score = 0
+      p.ready = false
+    }
     this.pruneDisconnected()
     this.commit()
   }
@@ -386,7 +415,7 @@ export class Room {
     s.queue = [...ids.filter((id) => !played.has(id)), ...ids.filter((id) => played.has(id))]
     s.next = null
     s.round = null
-    s.totalRounds = Math.min(s.settings.rounds, ids.length)
+    s.totalRounds = s.settings.rounds === 'all' ? ids.length : Math.min(s.settings.rounds, ids.length)
     this.pruneDisconnected()
     for (const p of s.players) p.score = 0
     if (s.settings.mode === 'type') for (const conn of this.platform.connections()) if (conn.playerId) this.sendTracks(conn)
@@ -429,6 +458,7 @@ export class Room {
         const previewUrl = track ? await this.platform.findPreview(track).catch(() => null) : null
         if (s.gameId !== gameId) return
         s.queue.shift()
+        if (!previewUrl) this.trimTotalRounds()
         if (track && previewUrl) {
           s.next = { trackId: track.id, previewUrl }
           return
@@ -439,6 +469,14 @@ export class Room {
     })
     this.lookup = { gameId, promise }
     return promise
+  }
+
+  /** Songs without audio are skipped, which can leave fewer to play than planned. */
+  private trimTotalRounds() {
+    const s = this.state
+    const round = s.round!
+    const used = round.previewUrl ? round.number : round.number - 1
+    s.totalRounds = Math.min(s.totalRounds, used + s.queue.length)
   }
 
   private beginPlaying() {
@@ -515,8 +553,10 @@ export class Room {
 
   private stopWithoutSongs() {
     const neverStarted = this.state.round!.number === 1
+    const playedEverything = !this.state.queue.length
     if (neverStarted) this.returnToLobby()
     else this.finish()
+    if (playedEverything && !neverStarted) return
     const message = neverStarted
       ? 'Couldn’t find audio for these songs. Try another playlist, or try again in a few minutes.'
       : 'The game ended early because no more songs with audio were found.'
@@ -639,6 +679,7 @@ export class Room {
           name: p.name,
           score: p.score,
           connected: p.connected,
+          ready: !!p.ready,
           inRound: !!entry,
           done: !!entry && entry.status !== 'playing',
           result: revealed && entry ? { correct: entry.status === 'correct', points: entry.points, ms: entry.ms } : undefined,

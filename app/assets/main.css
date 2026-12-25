@@ -31,8 +31,11 @@ button {
   border-radius: 10px;
   padding: 10px 16px;
 }
-button:hover:not(:disabled) {
-  border-color: var(--muted);
+/* Phones keep :hover on whatever was tapped last, which looks like a half-registered tap */
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    border-color: var(--muted);
+  }
 }
 button:disabled {
   opacity: 0.5;
@@ -44,9 +47,11 @@ button.primary {
   color: #06210f;
   font-weight: 700;
 }
-button.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-  border-color: var(--accent);
+@media (hover: hover) {
+  button.primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    border-color: var(--accent);
+  }
 }
 .container {
   max-width: 560px;

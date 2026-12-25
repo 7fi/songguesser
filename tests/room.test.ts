@@ -13,7 +13,7 @@ import {
 } from '../server/rooms/room'
 import type { GameData, Track } from '../shared/types/game'
 import type { ClientMessage, RoomView, ServerMessage } from '../shared/types/room'
-import { CLOSE_FULL, CLOSE_REPLACED, MAX_PLAYERS } from '../shared/utils/room'
+import { CLOSE_FULL, CLOSE_KICKED, CLOSE_REPLACED, MAX_PLAYERS } from '../shared/utils/room'
 
 const tracks: Track[] = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, name: `Song ${i}`, artists: [`Artist ${i}`] }))
 const playlist: GameData = { title: 'Mix', type: 'playlist', tracks }
@@ -98,8 +98,13 @@ const wrong = () => tracks.find((t) => t.id !== h.answer)!.id
 async function startGame(host: Client, patch: Partial<RoomView['settings']>, others: Client[] = []) {
   h.room.setPlaylist(host.token, playlist)
   await host.say({ type: 'settings', patch })
-  await host.say({ type: 'start' })
+  await start(host)
   await allReady([host, ...others])
+}
+/** Everyone presses ready, then the host starts. */
+async function start(host: Client) {
+  for (const c of h.conns) if (c !== host) await c.say({ type: 'lobbyReady', ready: true })
+  await host.say({ type: 'start' })
 }
 async function allReady(clients: Client[]) {
   await vi.advanceTimersByTimeAsync(0)
@@ -141,6 +146,61 @@ describe('lobby', () => {
   })
 })
 
+describe('ready and kick', () => {
+  it('only starts once everyone here is ready, and asks again for the next game', async () => {
+    const [a, b, c] = [await h.join('Ann'), await h.join('Bob'), await h.join('Cat')]
+    h.room.setPlaylist(a.token, playlist)
+    await b.say({ type: 'lobbyReady', ready: true })
+    await a.say({ type: 'start' })
+    expect(a.view.phase).toBe('lobby')
+    expect(a.errors).toHaveLength(1)
+    expect(a.view.players.map((p) => p.ready)).toEqual([false, true, false])
+
+    await b.say({ type: 'lobbyReady', ready: false })
+    c.drop() // someone who left can't hold up the game
+    await a.say({ type: 'start' })
+    expect(a.view.phase).toBe('lobby')
+    await b.say({ type: 'lobbyReady', ready: true })
+    await a.say({ type: 'start' })
+    expect(a.view.phase).not.toBe('lobby')
+
+    await a.say({ type: 'lobby' })
+    expect(b.me.ready).toBe(false)
+  })
+
+  it('lets only the host kick, and keeps kicked players out', async () => {
+    const [a, b, c] = [await h.join('Ann'), await h.join('Bob'), await h.join('Cat')]
+    await b.say({ type: 'kick', playerId: c.view.you })
+    await a.say({ type: 'kick', playerId: a.view.you })
+    expect(a.view.players).toHaveLength(3)
+
+    await a.say({ type: 'kick', playerId: b.view.you })
+    expect(b.closed).toBe(CLOSE_KICKED)
+    expect(c.view.players.map((p) => p.name)).toEqual(['Ann', 'Cat'])
+    h.restart()
+    expect((await h.join('Bob', b.token)).closed).toBe(CLOSE_KICKED)
+    expect(a.view.players).toHaveLength(2)
+  })
+
+  it('does not kick during a game', async () => {
+    const [a, b] = [await h.join('Ann'), await h.join('Bob')]
+    await startGame(a, {}, [b])
+    await a.say({ type: 'kick', playerId: b.view.you })
+    expect(b.closed).toBeNull()
+  })
+
+  it('opens rooms saved before ready and kick existed', async () => {
+    const [a, b] = [await h.join('Ann'), await h.join('Bob')]
+    const old = h.saved as unknown as { kicked?: string[]; players: { ready?: boolean }[] }
+    delete old.kicked
+    for (const p of old.players) delete p.ready
+    h.restart()
+    await a.say({ type: 'kick', playerId: b.view.you })
+    expect(b.closed).toBe(CLOSE_KICKED)
+    expect(a.me.ready).toBe(false)
+  })
+})
+
 describe('multiple choice', () => {
   it('scores by speed, locks out wrong picks and hides the answer until the end', async () => {
     const [a, b, c] = [await h.join('Ann'), await h.join('Bob'), await h.join('Cat')]
@@ -153,7 +213,7 @@ describe('multiple choice', () => {
 
     await a.say({ type: 'pick', round: 1, trackId: h.answer })
     expect(a.view.round!.you).toMatchObject({ status: 'correct', points: 1000 })
-    expect(b.view.players[0]).toEqual({ id: a.view.you, name: 'Ann', connected: true, inRound: true, done: true, score: 0 })
+    expect(b.view.players[0]).toEqual({ id: a.view.you, name: 'Ann', connected: true, ready: false, inRound: true, done: true, score: 0 })
 
     await c.say({ type: 'pick', round: 1, trackId: options.find((o) => o.id !== h.answer)!.id })
     await c.say({ type: 'pick', round: 1, trackId: h.answer })
@@ -234,10 +294,28 @@ describe('game flow', () => {
     expect(a.view).toMatchObject({ phase: 'lobby', playlist: { count: 8 } })
   })
 
+  it('plays the whole playlist, not counting songs without audio', async () => {
+    h.noPreview = new Set(['t2', 't5'])
+    const a = await h.join('Ann')
+    h.room.setPlaylist(a.token, playlist)
+    await a.say({ type: 'settings', patch: { rounds: 'all' } })
+    await a.say({ type: 'start' })
+    let rounds = 0
+    while (a.view.phase !== 'finished' && rounds < 10) {
+      await allReady([a])
+      rounds++
+      await a.say({ type: 'giveUp', round: a.view.round!.number })
+      if (rounds === 6) expect(a.view.round).toMatchObject({ number: 6, total: 6 })
+      await a.say({ type: 'next' })
+    }
+    expect(rounds).toBe(6)
+    expect(a.errors).toEqual([])
+  })
+
   it('starts without devices that never load, and lets late joiners in next round', async () => {
     const [a, b] = [await h.join('Ann'), await h.join('Bob')]
     h.room.setPlaylist(a.token, playlist)
-    await a.say({ type: 'start' })
+    await start(a)
     await vi.advanceTimersByTimeAsync(0)
     await a.say({ type: 'ready', round: 1 })
     expect(a.view.phase).toBe('loading')
@@ -271,7 +349,7 @@ describe('game flow', () => {
   it('keeps your place if you refresh while a song is loading', async () => {
     const [a, b] = [await h.join('Ann'), await h.join('Bob')]
     h.room.setPlaylist(a.token, playlist)
-    await a.say({ type: 'start' })
+    await start(a)
     b.drop()
     await a.say({ type: 'ready', round: 1 })
     expect(a.view.phase).toBe('loading')

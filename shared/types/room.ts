@@ -3,7 +3,8 @@ import type { GameData, GuessResult, Track } from './game'
 export interface RoomSettings {
   /** `type`: search for the title, with growing clips. `choice`: tap one of four options, fastest wins. */
   mode: 'type' | 'choice'
-  rounds: number
+  /** Songs per game, or the whole playlist. */
+  rounds: number | 'all'
   /** Time limit per round. */
   seconds: number
   /** Typing mode: whether the search also matches artist names. */
@@ -27,6 +28,8 @@ export interface RoomPlayerView {
   name: string
   score: number
   connected: boolean
+  /** Pressed the ready button in the lobby. The host doesn't need to: starting the game says it for them. */
+  ready: boolean
   /** Playing in the current round (false for anyone who joined partway through). */
   inRound: boolean
   /** Finished the current round, right or wrong. */
@@ -70,7 +73,10 @@ export type ClientMessage =
   | { type: 'join'; token: string; name: string }
   | { type: 'leave' }
   | { type: 'sync'; sent: number }
+  // In the lobby
+  | { type: 'lobbyReady'; ready: boolean }
   // Host only
+  | { type: 'kick'; playerId: string }
   | { type: 'settings'; patch: Partial<RoomSettings> }
   | { type: 'start' }
   | { type: 'next' }

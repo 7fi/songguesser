@@ -11,8 +11,30 @@ function audioContext(): AudioContext {
     const update = () => (audioLocked.value = ac.state !== 'running')
     ac.addEventListener('statechange', update)
     update()
+    // Safari pauses audio when you switch apps or tabs and doesn't always bring it back, so nudge it on return.
+    // If it insists on a tap, any tap will do.
+    const wake = () => {
+      if (ac.state !== 'running' && document.visibilityState === 'visible') ac.resume().catch(() => {})
+    }
+    document.addEventListener('visibilitychange', wake)
+    // Not touchend: hiding the "turn on sound" button before the click lands would shift the answers under the finger
+    for (const type of ['click', 'keydown']) document.addEventListener(type, wake, true)
   }
   return ctx
+}
+
+/** Wait until sound is allowed. Safari's resume() can reject or never settle, so go by the actual state. */
+function whenRunning(ac: AudioContext): Promise<void> {
+  if (ac.state === 'running') return Promise.resolve()
+  return new Promise((resolve) => {
+    const check = () => {
+      if (ac.state !== 'running') return
+      ac.removeEventListener('statechange', check)
+      resolve()
+    }
+    ac.addEventListener('statechange', check)
+    ac.resume().then(check, () => {})
+  })
 }
 
 /** Call from a click/tap handler so sound can start later without one (e.g. when a multiplayer round begins). */
@@ -77,7 +99,7 @@ export function useClipPlayer() {
     const ac = audioContext()
     stop()
     const id = playId
-    if (ac.state !== 'running') await ac.resume()
+    await whenRunning(ac)
     if (id !== playId || !buffer) return // stopped or replaced while waiting for permission
 
     const lead = at === undefined ? 0 : (at - Date.now()) / 1000

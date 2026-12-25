@@ -5,6 +5,24 @@ const isHost = computed(() => props.view.hostId === props.view.you)
 const hostName = computed(() => props.view.players.find((p) => p.id === props.view.hostId)?.name ?? 'the host')
 const settings = computed(() => props.view.settings)
 
+const ready = computed(() => props.view.players.find((p) => p.id === props.view.you)?.ready ?? false)
+const waitingFor = computed(() => notReady(props.view.players, props.view.hostId))
+const startHint = computed(() => {
+  if (!props.view.playlist) return 'Add a playlist to start.'
+  const [first, ...others] = waitingFor.value
+  if (!first) return ''
+  if (!others.length) return `Waiting for ${first.name} to be ready…`
+  return `Waiting for ${first.name} and ${others.length} ${others.length === 1 ? 'other' : 'others'} to be ready…`
+})
+
+function toggleReady() {
+  unlockAudio() // the game starts without another tap from this player
+  props.room.send({ type: 'lobbyReady', ready: !ready.value })
+}
+function kick(player: RoomPlayerView) {
+  if (confirm(`Kick ${player.name}? They won’t be able to rejoin.`)) props.room.send({ type: 'kick', playerId: player.id })
+}
+
 /** Two-way binding to one setting: reads the room's value, and asks the server to change it. */
 function setting<K extends keyof RoomSettings>(key: K) {
   return computed<RoomSettings[K]>({
@@ -71,7 +89,7 @@ async function loadPlaylist() {
 
   <section class="card">
     <h2>Players <span class="muted">{{ view.players.length }}</span></h2>
-    <RoomPlayers :view="view" />
+    <RoomPlayers :view="view" :can-kick="isHost" @kick="kick" />
   </section>
 
   <section class="card">
@@ -118,7 +136,7 @@ async function loadPlaylist() {
           : 'The song plays for everyone at once. The faster you tap the right title, the more you score, but a wrong tap ends your round.'
       }}
     </p>
-    <SegmentedControl v-model="rounds" label="Songs" :disabled="!isHost" :options="ROUND_OPTIONS.map((n) => ({ value: n, label: String(n) }))" />
+    <SegmentedControl v-model="rounds" label="Songs" :disabled="!isHost" :options="ROUND_OPTIONS.map((n) => ({ value: n, label: n === 'all' ? 'All' : String(n) }))" />
     <SegmentedControl
       v-model="seconds"
       label="Time per song"
@@ -142,11 +160,16 @@ async function loadPlaylist() {
     </template>
   </section>
 
-  <template v-if="isHost">
-    <button class="primary wide" :disabled="!view.playlist" @click="room.send({ type: 'start' })">Start game</button>
-    <p v-if="!view.playlist" class="muted center">Add a playlist to start.</p>
-  </template>
-  <p v-else class="muted center">Waiting for {{ hostName }} to start the game…</p>
+  <div class="actions">
+    <template v-if="isHost">
+      <p v-if="startHint" class="muted center" role="status">{{ startHint }}</p>
+      <button class="primary wide" :disabled="!!startHint" @click="room.send({ type: 'start' })">Start game</button>
+    </template>
+    <template v-else>
+      <p v-if="ready" class="muted center" role="status">You’re ready. Waiting for {{ hostName }} to start…</p>
+      <button class="wide" :class="{ primary: !ready }" @click="toggleReady">{{ ready ? 'I’m not ready' : 'I’m ready' }}</button>
+    </template>
+  </div>
 </template>
 
 <style scoped>
@@ -195,7 +218,13 @@ p {
   font-size: 14px;
   line-height: 1.45;
 }
-.wide + .center {
-  margin-top: 10px;
+/* Always in reach on phones, where the settings push it off screen */
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
 }
 </style>

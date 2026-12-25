@@ -1,4 +1,4 @@
-import type { RoomSettings } from '../types/room'
+import type { RoomSettings, RoomView } from '../types/room'
 
 export const ROOM_CODE_LENGTH = 6
 /** No I, L or O: they're easy to misread when someone reads a code out loud. */
@@ -10,7 +10,7 @@ export const MAX_NAME_LENGTH = 20
 export const CHOICE_OPTIONS = 4
 
 /** Songs per game. */
-export const ROUND_OPTIONS = [5, 10, 15, 20, 30]
+export const ROUND_OPTIONS: RoomSettings['rounds'][] = [5, 10, 20, 30, 'all']
 
 /** Time limits per song. Multiple choice can't outlast the 30s previews. */
 export const SECONDS_OPTIONS = {
@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
 export const CLOSE_REPLACED = 4001
 export const CLOSE_FULL = 4003
 export const CLOSE_NOT_FOUND = 4004
+export const CLOSE_KICKED = 4005
 
 /** Keepalive so clients notice a dead connection. Plain strings, so Cloudflare can answer without waking the room. */
 export const ROOM_PING = 'ping'
@@ -48,11 +49,16 @@ export function isHostAudio(settings: RoomSettings): boolean {
   return settings.mode === 'choice' && settings.audio === 'host'
 }
 
+/** Who the host is still waiting for. Anyone away doesn't count, so a closed tab can't block the game. */
+export function notReady<P extends Pick<RoomView['players'][number], 'id' | 'connected' | 'ready'>>(players: P[], hostId: string | null): P[] {
+  return players.filter((p) => p.connected && !p.ready && p.id !== hostId)
+}
+
 /** Apply an untrusted settings patch, ignoring anything invalid. */
 export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings>): RoomSettings {
   const next = { ...current }
   if (patch.mode === 'type' || patch.mode === 'choice') next.mode = patch.mode
-  if (ROUND_OPTIONS.includes(patch.rounds as number)) next.rounds = patch.rounds!
+  if (ROUND_OPTIONS.includes(patch.rounds!)) next.rounds = patch.rounds!
   if (typeof patch.searchArtists === 'boolean') next.searchArtists = patch.searchArtists
   if (patch.audio === 'everyone' || patch.audio === 'host') next.audio = patch.audio
 

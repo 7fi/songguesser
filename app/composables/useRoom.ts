@@ -76,6 +76,7 @@ export function useRoom(code: string) {
       detach()
       if (e.code === CLOSE_NOT_FOUND) return end('This room doesn’t exist, or it has expired.')
       if (e.code === CLOSE_FULL) return end('This room is full.')
+      if (e.code === CLOSE_KICKED) return end('The host removed you from this room.')
       if (e.code === CLOSE_REPLACED) return end('You opened this room in another tab.')
       retryTimer = setTimeout(open, Math.min(5000, 400 * 2 ** retries++))
     }

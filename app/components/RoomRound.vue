@@ -102,21 +102,26 @@ watch(guessing, async (g) => {
 })
 
 /** Highlights your tap right away, before the server confirms it. */
-const tapped = ref<string | null>(null)
-watch(() => round.value.number, () => (tapped.value = null))
+const tap = ref<{ round: number; trackId: string } | null>(null)
+const tapped = computed(() => (tap.value?.round === round.value.number ? tap.value.trackId : null))
 
 function pick(track: Track) {
   if (!guessing.value || tapped.value) return
-  tapped.value = track.id
+  tap.value = { round: round.value.number, trackId: track.id }
   props.room.send({ type: 'pick', round: round.value.number, trackId: track.id })
 }
-// If the connection dropped before the tap arrived, let them try again
-watch(() => props.room.connected, (c) => c && !you.value?.pick && (tapped.value = null))
+// If the connection dropped before the tap arrived, send it again
+watch(
+  () => props.room.connected,
+  (c) => {
+    if (c && tapped.value && guessing.value) props.room.send({ type: 'pick', round: round.value.number, trackId: tapped.value })
+  },
+)
 
 function optionClass(track: Track) {
   const picked = (you.value?.pick ?? tapped.value) === track.id
   if (round.value.answer) return track.id === round.value.answer.id ? 'correct' : picked ? 'wrong' : 'dim'
-  if (!picked) return you.value?.pick ? 'dim' : ''
+  if (!picked) return you.value?.pick || tapped.value ? 'dim' : ''
   return !you.value?.pick ? 'picked' : you.value.status === 'correct' ? 'correct' : 'wrong'
 }
 
@@ -288,6 +293,7 @@ const verdict = computed(() => {
   text-align: left;
   opacity: 1;
   touch-action: manipulation; /* no double-tap zoom delay */
+  -webkit-tap-highlight-color: transparent; /* .picked shows the tap instead of a gray flash */
 }
 .options strong {
   font-size: 17px;
@@ -298,6 +304,8 @@ const verdict = computed(() => {
 }
 .options .picked {
   border-color: var(--text);
+  background: var(--border);
+  box-shadow: 0 0 0 1px var(--text);
 }
 .options .correct {
   border-color: var(--accent);

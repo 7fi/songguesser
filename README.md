@@ -2,7 +2,7 @@
 
 Paste a Spotify playlist or artist link and guess the songs from short clips, with friends or on your own.
 
-- **Play with friends:** create a private room and share its link or 6-letter code. The host picks the playlist and one of two modes:
+- **Play with friends:** create a private room and share its link or 6-letter code. The game starts once everyone is ready, and the host can kick players from the lobby. The host picks the playlist and one of two modes:
   - **Type the title:** clips grow from 0.1s → 0.5s → 1s → 3s → 10s → 30s at your own pace. Shorter clips score more.
   - **Pick from 4:** the song plays for everyone at once and the fastest correct tap scores most. Music can play on every device, or only the host's (for playing in the same room).
 - **Play on this device:** the typing game, alone or as a group around one screen.

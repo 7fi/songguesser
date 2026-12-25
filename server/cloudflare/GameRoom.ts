@@ -67,6 +67,7 @@ export class GameRoom extends DurableObject {
   }
 
   override async webSocketClose(ws: WebSocket) {
+    ws.close() // finish the closing handshake, or the browser waits 10s before it reconnects
     this.room?.onClose(this.wrap(ws))
   }
 

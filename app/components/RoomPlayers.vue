@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const props = defineProps<{ view: RoomView; scores?: boolean }>()
+const props = defineProps<{ view: RoomView; scores?: boolean; canKick?: boolean }>()
+const emit = defineEmits<{ kick: [player: RoomPlayerView] }>()
 
 const players = computed(() =>
   props.scores ? [...props.view.players].sort((a, b) => b.score - a.score) : props.view.players,
@@ -9,6 +10,7 @@ const rank = (score: number) => players.value.filter((p) => p.score > score).len
 
 function status(p: RoomPlayerView): string {
   if (!p.connected) return 'Away'
+  if (props.view.phase === 'lobby') return p.id === props.view.hostId ? '' : p.ready ? 'Ready' : 'Not ready'
   if (props.view.phase === 'playing') return p.done ? 'Done' : p.inRound ? '' : 'Next round'
   if (!p.result) return ''
   if (!p.result.correct) return 'Missed it'
@@ -23,7 +25,8 @@ function status(p: RoomPlayerView): string {
       <span class="name">{{ p.name }}</span>
       <span v-if="p.id === view.you" class="tag">You</span>
       <span v-if="p.id === view.hostId" class="tag">Host</span>
-      <span class="status" :class="{ good: p.result?.correct || (view.phase === 'playing' && p.done) }">{{ status(p) }}</span>
+      <span class="status" :class="{ good: p.result?.correct || (view.phase === 'playing' && p.done) || (view.phase === 'lobby' && p.connected && p.ready && p.id !== view.hostId) }">{{ status(p) }}</span>
+      <button v-if="canKick && p.id !== view.you" class="kick" :aria-label="`Kick ${p.name}`" @click="emit('kick', p)">Kick</button>
       <strong v-if="scores" class="score">{{ p.score }}</strong>
     </li>
   </ul>
@@ -79,6 +82,12 @@ li.away .name {
 }
 .status.good {
   color: var(--accent);
+}
+.kick {
+  flex: none;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 .score {
   min-width: 44px;
