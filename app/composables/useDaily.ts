@@ -49,7 +49,7 @@ export function useDaily() {
     try {
       if (!challenge.value) {
         const date = localDate()
-        const saved = read<Saved>(STORAGE_KEY)
+        const saved = readStorage<Saved>(STORAGE_KEY)
         const today = saved?.challenge.date === date ? saved : null
         const loaded = today?.challenge ?? (await $fetch<DailyChallenge>('/api/daily', { query: { date } }))
         if (id !== loadId) return
@@ -86,7 +86,7 @@ export function useDaily() {
 
   function add(...results: GuessResult[]) {
     allGuesses.value[index.value]!.push(...results)
-    store(STORAGE_KEY, { challenge: challenge.value!, guesses: allGuesses.value } satisfies Saved)
+    writeStorage(STORAGE_KEY, { challenge: challenge.value!, guesses: allGuesses.value } satisfies Saved)
     updateStreak()
     playCurrent()
   }
@@ -94,7 +94,7 @@ export function useDaily() {
   function updateStreak() {
     if (!allGuesses.value.every((g) => songResult(g).over)) return
     streak.value = extendStreak(readStreak(), challenge.value!.date)
-    store(STREAK_KEY, streak.value)
+    writeStorage(STREAK_KEY, streak.value)
   }
 
   const skips = (count: number) => Array.from({ length: count }, (): GuessResult => ({ kind: 'skip' }))
@@ -172,19 +172,5 @@ export function useDaily() {
 }
 
 export function readStreak(): DailyStreak | null {
-  return read(STREAK_KEY)
-}
-
-function read<T>(key: string): T | null {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null')
-  } catch {
-    return null
-  }
-}
-
-function store(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {}
+  return readStorage(STREAK_KEY)
 }

@@ -5,7 +5,7 @@ Guess songs from short clips, with friends or on your own. Play the built-in hit
 - **Play with friends:** create a private room and share its link or 6-letter code. The game starts once everyone is ready, and the host can kick players from the lobby. The host picks the songs and one of two modes:
   - **Type the title:** clips grow from 0.1s → 0.5s → 1s → 3s → 10s → 30s at your own pace. Shorter clips score more.
   - **Pick from 4:** the song plays for everyone at once and the fastest correct tap scores most. Music can play on every device, or only the host's (for playing in the same room).
-- **Hits:** no link needed. Pick a difficulty: Easy (songs with over 2 billion Spotify streams), Medium (1 billion), Hard (750 million) or Impossible (250 million). Each level includes the ones before it, and no game has more than two songs by the same artist.
+- **Hits:** no link needed. Pick a difficulty: Easy (songs with over 2 billion Spotify streams), Medium (1 billion), Hard (750 million) or Impossible (250 million). Each level includes the ones before it, and no game has more than two songs by the same artist. On one device, a game is five random songs, and your high score on each difficulty is saved in your browser.
 - **Everyone adds songs:** instead of a playlist, each player secretly adds a few songs in the lobby. Works with both modes above, in one of two ways:
   - **On everyone's device:** whoever added a song sits it out while the others guess.
   - **On the host's device only:** add songs from your phones, then guess together on one screen for a shared score. It shows who added each song, so they know to stay quiet.
