@@ -20,10 +20,14 @@ export function roundOptions(source: RoomSettings['source']): RoomSettings['roun
 /** Shared songs: how many each player may add. */
 export const SONGS_EACH_OPTIONS = [1, 3, 5, 10]
 
-/** Time limits per song. Multiple choice can't outlast the 30s previews. */
-export const SECONDS_OPTIONS = {
-  type: [30, 60, 90, 120],
-  choice: [10, 15, 20, 30],
+/** Time limits per song. When the song plays for everyone at once, they can't outlast the 30s previews. */
+export function secondsOptions(settings: RoomSettings): number[] {
+  return isClips(settings) ? [20, 30, 60, 90] : [10, 15, 20, 30]
+}
+
+function defaultSeconds(settings: RoomSettings): number {
+  if (isClips(settings)) return 60
+  return settings.mode === 'type' ? 30 : 20 // typing takes longer than tapping
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -66,11 +70,17 @@ export function isTimed(settings: RoomSettings): boolean {
   return !(isLocal(settings) && settings.mode === 'type')
 }
 
-/**
- * Otherwise, typing mode has everyone playing their own clips, so one shared speaker only makes sense for multiple choice.
- */
+/** Only the host's device plays the music. */
 export function isHostAudio(settings: RoomSettings): boolean {
-  return isLocal(settings) || (settings.mode === 'choice' && settings.audio === 'host')
+  return isLocal(settings) || settings.audio === 'host'
+}
+
+/**
+ * Clips grow at the guesser's own pace. Otherwise the song plays once for everyone and the fastest answer scores most,
+ * which is the only way for people typing on their own devices to share one speaker.
+ */
+export function isClips(settings: RoomSettings): boolean {
+  return settings.mode === 'type' && (isLocal(settings) || settings.audio === 'everyone')
 }
 
 /** Who the host is still waiting for. Anyone away doesn't count, so a closed tab can't block the game. */
@@ -92,9 +102,10 @@ export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings
   if (typeof patch.searchArtists === 'boolean') next.searchArtists = patch.searchArtists
   if (patch.audio === 'everyone' || patch.audio === 'host') next.audio = patch.audio
 
-  const allowed = SECONDS_OPTIONS[next.mode]
+  const allowed = secondsOptions(next)
+  const newKind = next.mode !== current.mode || isClips(next) !== isClips(current)
   if (allowed.includes(patch.seconds as number)) next.seconds = patch.seconds!
-  else if (next.mode !== current.mode || !allowed.includes(next.seconds)) next.seconds = next.mode === 'type' ? 60 : 20
+  else if (newKind || !allowed.includes(next.seconds)) next.seconds = defaultSeconds(next)
   return next
 }
 

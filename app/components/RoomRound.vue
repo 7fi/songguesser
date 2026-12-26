@@ -9,6 +9,8 @@ const you = computed(() => round.value.you)
 const phase = computed(() => props.view.phase)
 const settings = computed(() => props.view.settings)
 const isChoice = computed(() => settings.value.mode === 'choice')
+/** Typing with growing clips. Otherwise the song plays once, for everyone at the same time. */
+const clips = computed(() => isClips(settings.value))
 const isHost = computed(() => props.view.hostId === props.view.you)
 const hostName = computed(() => props.view.players.find((p) => p.id === props.view.hostId)?.name ?? 'the host')
 const shared = computed(() => settings.value.source === 'shared')
@@ -79,18 +81,18 @@ watch(
   (key) => {
     if (!key) return
     const at = props.room.toLocalTime(round.value.startsAt!)
-    if (isChoice.value) player.play(30, at)
+    if (!clips.value) player.play(30, at)
     else if (phase.value === 'playing' && you.value?.status === 'playing') player.play(STAGES[you.value.stage]!, at)
   },
   { immediate: true },
 )
 
-// Typing mode: a skip or wrong guess unlocks a longer clip
+// A skip or wrong guess unlocks a longer clip
 watch([() => round.value.number, () => you.value?.stage ?? 0], ([number, stage], [oldNumber, oldStage]) => {
   if (number === oldNumber && stage > oldStage && you.value?.status === 'playing') player.play(STAGES[stage]!)
 })
 watch(phase, (p) => {
-  if (p === 'reveal' && !isChoice.value && loadedUrl.value) player.play(30)
+  if (p === 'reveal' && clips.value && loadedUrl.value) player.play(30)
 })
 
 function replay() {
@@ -144,7 +146,7 @@ function onKey(e: KeyboardEvent) {
   if (tag === 'INPUT' || tag === 'BUTTON' || e.metaKey || e.ctrlKey || e.altKey) return
   const option = round.value.options?.[Number(e.key) - 1]
   if (option) pick(option)
-  else if (e.key === ' ' && !isChoice.value) {
+  else if (e.key === ' ' && clips.value) {
     e.preventDefault()
     replay()
   } else if (e.key === 'Enter' && isHost.value && phase.value === 'reveal') props.room.send({ type: 'next' })
@@ -157,7 +159,7 @@ const verdict = computed(() => {
   if (pickedThis.value && !y) return 'You picked'
   if (!y) return 'The song was'
   if (y.status !== 'correct') return isChoice.value && !y.pick ? 'Time’s up. It was' : 'The song was'
-  return isChoice.value ? `Correct! +${y.points}` : `Got it in ${formatClip(STAGES[y.stage]!)}! +${y.points}`
+  return clips.value ? `Got it in ${formatClip(STAGES[y.stage]!)}! +${y.points}` : `Correct! +${y.points}`
 })
 </script>
 
@@ -197,9 +199,10 @@ const verdict = computed(() => {
     <p v-else-if="pickedThis && !you && phase === 'playing'" class="card center muted">This one’s yours, so sit back while the others guess.</p>
     <p v-else-if="!you && phase === 'playing'" class="card center muted">This song is already playing. You’re in from the next one.</p>
 
+    <p v-if="!playsAudio && !local && phase === 'playing'" class="muted center">Listen to {{ hostName }}’s device</p>
+
     <!-- Pick from 4 -->
     <template v-if="isChoice">
-      <p v-if="!playsAudio && !local && phase === 'playing'" class="muted center">Listen to {{ hostName }}’s device</p>
       <div v-if="round.options && (!local || isHost)" class="options">
         <button v-for="o in round.options" :key="o.id" :class="optionClass(o)" :disabled="!guessing || !!tapped" @click="pick(o)">
           <strong>{{ o.name }}</strong>
@@ -210,9 +213,9 @@ const verdict = computed(() => {
 
     <!-- Type the title -->
     <template v-else>
-      <StagePills v-if="you" :stage="you.stage" :guesses="you.guesses" :active="guessing" @jump="skipTo" />
+      <StagePills v-if="clips && you" :stage="you.stage" :guesses="you.guesses" :active="guessing" @jump="skipTo" />
       <ClipPlayer
-        v-if="playsAudio"
+        v-if="clips && playsAudio"
         :playing="isPlaying"
         :progress="progress"
         :elapsed="elapsed"
@@ -229,11 +232,11 @@ const verdict = computed(() => {
           @guess="(t) => room.send({ type: 'guess', round: round.number, trackId: t.id, track: shared ? t : undefined })"
         />
         <div class="buttons">
-          <button @click="skipTo(you.stage + 1)">{{ skipLabel(you.stage).replace('reveal', 'give up') }}</button>
+          <button v-if="clips" @click="skipTo(you.stage + 1)">{{ skipLabel(you.stage).replace('reveal', 'give up') }}</button>
           <button class="ghost" @click="room.send({ type: 'giveUp', round: round.number })">Give up</button>
         </div>
       </section>
-      <GuessHistory v-if="you" :guesses="you.guesses" />
+      <GuessHistory v-if="you" :guesses="you.guesses" :untimed="!clips" />
     </template>
 
     <p v-if="phase === 'playing' && you && you.status !== 'playing'" class="center result" role="status">

@@ -46,6 +46,17 @@ const seconds = setting('seconds')
 const searchArtists = setting('searchArtists')
 const audio = setting('audio')
 
+const modeHint = computed(() => {
+  if (mode.value === 'choice') {
+    return local.value
+      ? 'The faster you pick the right title together, the more you score, but a wrong pick ends the round.'
+      : 'The song plays for everyone at once. The faster you tap the right title, the more you score, but a wrong tap ends your round.'
+  }
+  return isClips(settings.value)
+    ? 'Clips grow from 0.1s to 30s at your own pace. Guessing on a shorter clip scores more.'
+    : 'The song plays for everyone at once. The faster you find the right title, the more you score. Wrong guesses only cost you time.'
+})
+
 // Invite link
 const link = computed(() => `${location.origin}/room/${props.view.code}`)
 const copied = ref(false)
@@ -170,15 +181,21 @@ async function loadPlaylist() {
         { value: 'choice', label: 'Pick from 4' },
       ]"
     />
-    <p class="muted explain">
-      {{
-        local && mode === 'choice'
-          ? 'The faster you pick the right title together, the more you score, but a wrong pick ends the round.'
-          : mode === 'type'
-          ? 'Clips grow from 0.1s to 30s at your own pace. Guessing on a shorter clip scores more.'
-          : 'The song plays for everyone at once. The faster you tap the right title, the more you score, but a wrong tap ends your round.'
-      }}
-    </p>
+    <p class="muted explain">{{ modeHint }}</p>
+    <template v-if="!local">
+      <SegmentedControl
+        v-model="audio"
+        label="Play music on"
+        :disabled="!isHost"
+        :options="[
+          { value: 'everyone', label: 'Every device' },
+          { value: 'host', label: 'Host only' },
+        ]"
+      />
+      <p v-if="audio === 'host'" class="muted explain">
+        For playing in the same room: one speaker, {{ mode === 'type' ? 'and everyone types on their own phone' : 'phones as buzzers' }}.
+      </p>
+    </template>
     <SegmentedControl
       v-if="shared"
       v-model="songsEach"
@@ -192,23 +209,11 @@ async function loadPlaylist() {
       v-model="seconds"
       label="Time per song"
       :disabled="!isHost"
-      :options="SECONDS_OPTIONS[mode].map((n) => ({ value: n, label: `${n}s` }))"
+      :options="secondsOptions(settings).map((n) => ({ value: n, label: `${n}s` }))"
     />
     <ToggleSetting v-if="mode === 'type'" v-model="searchArtists" :disabled="!isHost">
       Also match artist names when searching
     </ToggleSetting>
-    <template v-else-if="!local">
-      <SegmentedControl
-        v-model="audio"
-        label="Play music on"
-        :disabled="!isHost"
-        :options="[
-          { value: 'everyone', label: 'Every device' },
-          { value: 'host', label: 'Host only' },
-        ]"
-      />
-      <p v-if="audio === 'host'" class="muted explain">For playing in the same room: one speaker, phones as buzzers.</p>
-    </template>
   </section>
 
   <div class="actions">

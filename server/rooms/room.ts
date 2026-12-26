@@ -19,6 +19,7 @@ import {
   DEFAULT_SETTINGS,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
+  isClips,
   isHostAudio,
   isLocal,
   isTimed,
@@ -26,7 +27,7 @@ import {
   notReady,
   parseSong,
 } from '../../shared/utils/room'
-import { POINTS, STAGES, choicePoints } from '../../shared/utils/scoring'
+import { POINTS, STAGES, speedPoints } from '../../shared/utils/scoring'
 import { shuffle } from '../../shared/utils/shuffle'
 
 export const COUNTDOWN_MS = 3000
@@ -45,6 +46,8 @@ export const HOST_GRACE_MS = 30_000
 /** A round waits this long for someone who refreshed or lost signal before moving on without them. */
 export const RECONNECT_GRACE_MS = 6000
 export const EMPTY_ROOM_TTL_MS = 60 * 60_000
+/** Typed guesses per song when they only cost time. More than anyone could type; it stops scripts from trying every song. */
+export const MAX_GUESSES = 20
 
 /** Key for the one shared entry when a group guesses together on the host's device. */
 const TEAM = 'team'
@@ -187,7 +190,8 @@ export class Room {
     state.submissions ??= []
     state.playedHits ??= []
     state.team ??= newTeam()
-    state.settings = { ...DEFAULT_SETTINGS, ...state.settings }
+    // Also replaces choices that no longer exist
+    state.settings = mergeSettings({ ...DEFAULT_SETTINGS, ...state.settings }, {})
     this.indexTracks()
   }
 
@@ -753,6 +757,8 @@ export class Room {
     const now = Date.now()
     if (s.phase !== 'playing' || entry?.status !== 'playing' || now < round.startsAt!) return
     const answer = this.track(round.trackId!)!
+    const clips = isClips(s.settings)
+    const speed = () => speedPoints(now - round.startsAt!, s.settings.seconds * 1000)
     const finish = (status: 'correct' | 'failed', points = 0) => {
       entry.status = status
       entry.points = points
@@ -763,13 +769,13 @@ export class Room {
       if (s.settings.mode !== 'choice' || !round.options?.includes(msg.trackId)) return
       entry.pick = msg.trackId
       const correct = msg.trackId === answer.id
-      finish(correct ? 'correct' : 'failed', correct ? choicePoints(now - round.startsAt!, s.settings.seconds * 1000) : 0)
+      finish(correct ? 'correct' : 'failed', correct ? speed() : 0)
     } else {
       if (s.settings.mode !== 'type') return
       if (msg.type === 'giveUp') {
         finish('failed')
       } else if (msg.type === 'skip') {
-        if (!Number.isInteger(msg.to) || msg.to <= entry.stage || msg.to > STAGES.length) return
+        if (!clips || !Number.isInteger(msg.to) || msg.to <= entry.stage || msg.to > STAGES.length) return
         while (entry.stage < msg.to) {
           entry.guesses.push({ kind: 'skip' })
           entry.stage++
@@ -780,10 +786,11 @@ export class Room {
         if (this.shared && !this.track(track.id)) (round.extras ??= []).push(track)
         if (sameSong(track, answer)) {
           entry.guesses.push({ kind: 'correct', trackId: track.id })
-          finish('correct', POINTS[entry.stage])
+          finish('correct', clips ? POINTS[entry.stage] : speed())
         } else {
           entry.guesses.push({ kind: 'wrong', trackId: track.id })
-          entry.stage++
+          if (clips) entry.stage++
+          else if (entry.guesses.length >= MAX_GUESSES) finish('failed')
         }
       }
       // Out of clips

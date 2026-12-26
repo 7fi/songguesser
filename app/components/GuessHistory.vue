@@ -1,11 +1,12 @@
 <script setup lang="ts">
-defineProps<{ guesses: GuessResult[] }>()
+/** `untimed`: guesses that weren't made at a clip length. */
+defineProps<{ guesses: GuessResult[]; untimed?: boolean }>()
 </script>
 
 <template>
   <ul v-if="guesses.length" class="history">
     <li v-for="(g, i) in guesses" :key="i" :class="g.kind">
-      <span class="at">{{ formatClip(STAGES[i]!) }}</span>
+      <span v-if="!untimed" class="at">{{ formatClip(STAGES[i]!) }}</span>
       <template v-if="g.kind === 'skip'">Skipped</template>
       <template v-else>{{ g.kind === 'correct' ? '✓' : '✗' }} {{ g.track.name }} · {{ g.track.artists[0] }}</template>
     </li>
