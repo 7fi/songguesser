@@ -73,7 +73,7 @@ function remixer(title: string): string {
 }
 
 /** Without "(feat. X)", "- Remastered 2011" etc. */
-function baseTitle(title: string): string {
+export function baseTitle(title: string): string {
   return title.replace(/(?<=\S)\s*(?:[([]|\s-\s|\sfeat\.?\s).*$/i, '').trim()
 }
 
