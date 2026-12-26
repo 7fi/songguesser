@@ -20,10 +20,12 @@ async function deezer<T extends object>(path: string, query?: Record<string, str
 }
 
 function toSong(t: DzTrack): Track {
+  const id = `dz${t.id}`
   return {
-    id: `dz${t.id}`,
+    id,
     name: t.title,
-    artists: [t.artist?.name ?? 'Unknown artist'],
+    // Lists of songs only come with the main artist, but for hits we know the rest
+    artists: hits.get(id)?.artists ?? [t.artist?.name ?? 'Unknown artist'],
     isrc: t.isrc || undefined,
     albumArt: t.album?.cover_medium || undefined,
   }

@@ -1,9 +1,9 @@
 // Rebuilds server/data/hits.json, the songs behind "Hits". Run `npm run update-hits` every few months to pick up new ones.
-// Takes about half an hour, mostly because of Deezer's rate limit.
+// Takes about 45 minutes, mostly because of Deezer's rate limit.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { normalizeText, normalizeTitle } from '../shared/utils/normalize.ts'
 import type { Difficulty } from '../shared/types/game.ts'
-import { findOnDeezer } from './deezer.ts'
+import { fetchArtists, findOnDeezer, type DeezerTrack } from './deezer.ts'
 import { fetchHits } from './kworb.ts'
 import { findSpanish } from './spanish.ts'
 
@@ -30,30 +30,35 @@ const candidates = found.map((hit) => ({ artist: hit.artists[0]!, title: hit.tit
 const findingSpanish = findSpanish(candidates)
 findingSpanish.catch(() => {}) // reported when it's awaited below
 
-const matches = new Array<Awaited<ReturnType<typeof findOnDeezer>>>(found.length)
-let next = 0
-let failed = 0
-await Promise.all(
-  Array.from({ length: PARALLEL }, async () => {
-    while (next < found.length) {
-      const i = next++
-      if (i && i % 500 === 0) console.log(`${i} of ${found.length}`)
-      try {
-        matches[i] = await findOnDeezer(found[i]!)
-      } catch (e) {
-        failed++
-        console.warn(`Skipped ${found[i]!.title}: ${(e as Error).message}`)
+/** Look something up for every item, a few at a time. Undefined for the odd one that fails. */
+async function lookUpAll<T extends { title: string }, R>(items: T[], lookUp: (item: T) => Promise<R>): Promise<(R | undefined)[]> {
+  const results = new Array<R | undefined>(items.length)
+  let next = 0
+  let failed = 0
+  await Promise.all(
+    Array.from({ length: PARALLEL }, async () => {
+      while (next < items.length) {
+        const i = next++
+        if (i && i % 500 === 0) console.log(`${i} of ${items.length}`)
+        try {
+          results[i] = await lookUp(items[i]!)
+        } catch (e) {
+          failed++
+          console.warn(`Couldn’t look up ${items[i]!.title}: ${(e as Error).message}`)
+        }
       }
-    }
-  }),
-)
+    }),
+  )
+  if (failed > items.length / 50) throw new Error(`Couldn’t look up ${failed} songs. Try again later.`)
+  return results
+}
 
-if (failed > found.length / 50) throw new Error(`Couldn’t look up ${failed} songs. Try again later.`)
+const matches = await lookUpAll(found, findOnDeezer)
 
 const spanish = await findingSpanish
 
 const counts: Record<Difficulty, number> = { easy: 0, medium: 0, hard: 0, impossible: 0 }
-const songs: [number, string, string, string][] = []
+const tracks: DeezerTrack[] = []
 const unmatched: string[] = []
 const leftOut: string[] = []
 const seen = new Set<string | number>()
@@ -71,9 +76,13 @@ for (const [i, hit] of found.entries()) {
   const song = `${normalizeText(track.artist.name)}|${normalizeTitle(track.title)}`
   if (seen.has(song) || seen.has(track.id)) continue
   seen.add(song).add(track.id)
-  songs.push([track.id, track.title.trim(), track.artist.name.trim(), track.album?.md5_image ?? ''])
+  tracks.push(track)
   for (const [difficulty, min] of Object.entries(MIN_STREAMS)) if (hit.streams >= min) counts[difficulty as Difficulty]++
 }
+
+console.log(`Looking up everyone credited on ${tracks.length} songs…`)
+const artists = await lookUpAll(tracks, fetchArtists)
+const songs = tracks.map((t, i) => [t.id, t.title.trim(), artists[i] ?? [t.artist.name.trim()], t.album?.md5_image ?? ''])
 
 for (const [file, text] of [
   [REPORT, unmatched.join('\n') + '\n'],

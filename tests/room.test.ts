@@ -817,7 +817,9 @@ describe('shared songs', () => {
 
   it('rejects malformed songs', () => {
     expect(parseSong(song(1))).toEqual(song(1))
-    for (const bad of [null, 'x', { ...song(1), id: 'abc' }, { ...song(1), name: '' }, { ...song(1), name: 'x'.repeat(301) }, { ...song(1), artists: [] }]) {
+    const duet = { ...song(1), artists: ['Singer 1', 'Guest'] }
+    expect(parseSong(duet)).toEqual(duet)
+    for (const bad of [null, 'x', { ...song(1), id: 'abc' }, { ...song(1), name: '' }, { ...song(1), name: 'x'.repeat(301) }, { ...song(1), artists: [] }, { ...song(1), artists: ['Singer 1', 5] }]) {
       expect(parseSong(bad)).toBeNull()
     }
     expect(parseSong({ ...song(1), albumArt: 'https://evil.example/x.png' })!.albumArt).toBeUndefined()

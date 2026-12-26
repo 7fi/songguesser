@@ -1,6 +1,7 @@
 export interface Track {
   id: string
   name: string
+  /** Main artist first. */
   artists: string[]
   isrc?: string
   albumArt?: string

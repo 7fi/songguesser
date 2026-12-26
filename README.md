@@ -25,7 +25,7 @@ The Spotify app is only for playlist and artist links; skip steps 1 and 2 if you
 
 ## Notes
 
-- The hits come from `server/data/hits.json`, so playing them never touches Spotify. `npm run update-hits` rebuilds that file from [Kworb](https://kworb.net/spotify/songs.html)'s stream counts, with each song matched to Deezer. It takes about half an hour; run it every few months to pick up new hits. Songs without a sure match are left out and listed in `.data/hits-unmatched.txt`.
+- The hits come from `server/data/hits.json`, so playing them never touches Spotify. `npm run update-hits` rebuilds that file from [Kworb](https://kworb.net/spotify/songs.html)'s stream counts, with each song matched to Deezer. It takes about 45 minutes; run it every few months to pick up new hits. Songs without a sure match are left out and listed in `.data/hits-unmatched.txt`.
 - `scripts/spanish.ts` leaves out Spanish songs, using lyrics from [LRCLIB](https://lrclib.net) to tell the language. A Spanish song stays if it reached the top 25 of Spotify's weekly chart in the UK or Australia, or is on the short `CROSSOVERS` list in that file; add to that list to keep more. What was left out is listed in `.data/hits-spanish.txt`.
 - Songs that players add come from Deezer's free search, so that mode never touches Spotify. Guesses search all of Deezer too, and the wrong options in "Pick from 4" are similar songs from outside the game; otherwise they would give away what people added.
 - Only **public** playlists work. Spotify-made playlists (Today's Top Hits, Discover Weekly, …) are blocked for new API apps; copy one into your own playlist if you want to use it.

@@ -40,6 +40,30 @@ export async function findOnDeezer(hit: Hit): Promise<DeezerTrack | null> {
   return null
 }
 
+/** Everyone credited on a song, main artist first. Search results only have the main artist. */
+export async function fetchArtists(track: Pick<DeezerTrack, 'id' | 'artist'>): Promise<string[]> {
+  const { contributors = [] } = await request<{ contributors?: { name: string }[] }>(`/track/${track.id}`)
+  const artists = new Map<string, string>()
+  for (const { name } of [track.artist, ...contributors]) {
+    const key = normalizeText(name)
+    if (!artists.has(key)) artists.set(key, name.trim())
+  }
+  return withoutRepeats([...artists.values()])
+}
+
+/** Deezer often credits a duo as well as its members. Keep whichever the main artist is, or else the members. */
+export function withoutRepeats(artists: string[]): string[] {
+  const pad = (name: string) => ` ${normalizeText(name)} `
+  const main = pad(artists[0]!)
+  return artists.filter((name, i) => {
+    if (i === 0) return true
+    if (normalizeText(name) && main.includes(pad(name))) return false
+    const members = artists.filter((a) => a !== name && normalizeText(a) && pad(name).includes(pad(a)))
+    const left = members.reduce((rest, a) => rest.replace(pad(a), ' '), pad(name))
+    return members.length < 2 || !/^( |and|feat|featuring|with|x)*$/.test(left)
+  })
+}
+
 /** 0 if it's a different song or recording, otherwise higher is closer. */
 function score(track: DeezerTrack, wantTitle: string, wantedBy: string): number {
   if (!track.preview) return 0
@@ -77,17 +101,21 @@ export function baseTitle(title: string): string {
   return title.replace(/(?<=\S)\s*(?:[([]|\s-\s|\sfeat\.?\s).*$/i, '').trim()
 }
 
-let nextSlot = 0
 async function search(q: string): Promise<DeezerTrack[]> {
+  return (await request<{ data?: DeezerTrack[] }>(`/search?limit=25&q=${encodeURIComponent(q)}`)).data ?? []
+}
+
+let nextSlot = 0
+async function request<T extends object>(path: string): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const wait = nextSlot - Date.now()
     nextSlot = Math.max(nextSlot, Date.now()) + MS_PER_REQUEST
     if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     try {
-      const res = await fetch(`https://api.deezer.com/search?limit=25&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(20_000) })
-      const body = (await res.json()) as { data?: DeezerTrack[]; error?: { message: string } }
+      const res = await fetch(`https://api.deezer.com${path}`, { signal: AbortSignal.timeout(20_000) })
+      const body = (await res.json()) as T & { error?: { message: string } }
       if (body.error) throw new Error(body.error.message) // hitting the limit also ends up here
-      return body.data ?? []
+      return body
     } catch (e) {
       if (attempt === 5) throw e
       await new Promise((r) => setTimeout(r, attempt * 2000))

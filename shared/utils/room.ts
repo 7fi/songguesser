@@ -109,14 +109,17 @@ export function mergeSettings(current: RoomSettings, patch: Partial<RoomSettings
   return next
 }
 
+/** Plenty for any real song. */
+const MAX_ARTISTS = 30
+
 const isShortText = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 300
 
 /** Rebuild a song found with the song search from an untrusted message, or null if it isn't one. */
 export function parseSong(raw: unknown): Track | null {
   const t = raw as Partial<Track> | null
   if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !isDeezerId(t.id)) return null
-  if (!isShortText(t.name) || !Array.isArray(t.artists) || t.artists.length !== 1 || !isShortText(t.artists[0])) return null
-  const song: Track = { id: t.id, name: t.name, artists: [t.artists[0]] }
+  if (!isShortText(t.name) || !Array.isArray(t.artists) || !t.artists.length || !t.artists.every(isShortText)) return null
+  const song: Track = { id: t.id, name: t.name, artists: t.artists.slice(0, MAX_ARTISTS) }
   if (typeof t.isrc === 'string' && /^[A-Z0-9]{12}$/i.test(t.isrc)) song.isrc = t.isrc
   if (isShortText(t.albumArt) && /^https:\/\/[a-z0-9-]+\.dzcdn\.net\//.test(t.albumArt)) song.albumArt = t.albumArt
   return song

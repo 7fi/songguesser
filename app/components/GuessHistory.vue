@@ -8,7 +8,7 @@ defineProps<{ guesses: GuessResult[]; untimed?: boolean }>()
     <li v-for="(g, i) in guesses" :key="i" :class="g.kind">
       <span v-if="!untimed" class="at">{{ formatClip(STAGES[i]!) }}</span>
       <template v-if="g.kind === 'skip'">Skipped</template>
-      <template v-else>{{ g.kind === 'correct' ? '✓' : '✗' }} {{ g.track.name }} · {{ g.track.artists[0] }}</template>
+      <template v-else>{{ g.kind === 'correct' ? '✓' : '✗' }} {{ g.track.name }} · {{ g.track.artists.join(', ') }}</template>
     </li>
   </ul>
 </template>
