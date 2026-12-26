@@ -62,6 +62,26 @@ export async function fetchHits(min: number): Promise<Hit[]> {
   return [...hits.values()].sort((a, b) => b.streams - a.streams)
 }
 
+export interface ChartRow {
+  artist: string
+  title: string
+  /** Best position on the country's weekly top 200. */
+  peak: number
+  streams: number
+}
+
+/** Every song that has been on a country's weekly Spotify chart, since 2013. */
+export async function fetchChart(country: string): Promise<ChartRow[]> {
+  const html = await (await get(`/country/${country}_weekly_totals.html`)).text()
+  const row = /<div><a [^>]*>(.*?)<\/a> - <a [^>]*>(.*?)<\/a>.*?<\/div><\/td>\s*<td>[\d,]+<\/td>\s*<td>[\d,]*<\/td>\s*<td>(\d+)<\/td>[\s\S]*?<td>([\d,]+)<\/td><\/tr>/g
+  return [...html.matchAll(row)].map(([, artist, title, peak, streams]) => ({
+    artist: decode(artist!),
+    title: decode(title!),
+    peak: Number(peak),
+    streams: Number(streams!.replaceAll(',', '')),
+  }))
+}
+
 async function get(path: string): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
