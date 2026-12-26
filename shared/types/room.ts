@@ -12,7 +12,7 @@ export interface RoomSettings {
   place: 'remote' | 'local'
   /** Shared songs only: how many each player may add. */
   songsEach: number
-  /** `type`: search for the title, with growing clips. `choice`: tap one of four options, fastest wins. */
+  /** `type`: search for the title. `choice`: tap one of four options. */
   mode: 'type' | 'choice'
   /** Songs per game, or the whole playlist (links only). Shared games always play everything. */
   rounds: number | 'all'
@@ -20,7 +20,10 @@ export interface RoomSettings {
   seconds: number
   /** Typing mode: whether the search also matches artist names. */
   searchArtists: boolean
-  /** Multiple choice: play on every device, or only the host's (everyone in one room, phones as buzzers). */
+  /**
+   * Play on every device, or only the host's (everyone in one room, answering on their phones). Typing mode has growing
+   * clips on every device, but one shared speaker plays the song for everyone at once.
+   */
   audio: 'everyone' | 'host'
 }
 

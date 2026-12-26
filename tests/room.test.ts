@@ -3,6 +3,7 @@ import {
   COUNTDOWN_MS,
   EMPTY_ROOM_TTL_MS,
   HOST_GRACE_MS,
+  MAX_GUESSES,
   READY_TIMEOUT_MS,
   RECONNECT_GRACE_MS,
   REVEAL_MS,
@@ -289,6 +290,63 @@ describe('typing', () => {
     await vi.advanceTimersByTimeAsync(30_500)
     expect(a.view.phase).toBe('reveal')
     expect(a.me.result).toMatchObject({ correct: false, points: 0 })
+  })
+})
+
+describe('typing with music on the host only', () => {
+  const settings = { mode: 'type', audio: 'host', seconds: 20 } as const
+
+  it('plays for everyone at once: scores by speed, and wrong guesses only cost time', async () => {
+    const [a, b] = [await h.join('Ann'), await h.join('Bob')]
+    await startGame(a, settings) // only the host's device has to load the song
+    expect(a.view.phase).toBe('playing')
+    expect(b.tracks).toHaveLength(8)
+    await a.say({ type: 'guess', round: 1, trackId: h.answer })
+    expect(a.view.round!.you).toMatchObject({ status: 'correct', points: 1000 })
+
+    await b.say({ type: 'skip', round: 1, to: 1 }) // there are no clips to skip
+    for (let i = 0; i < 7; i++) await b.say({ type: 'guess', round: 1, trackId: wrong() })
+    expect(b.view.round!.you).toMatchObject({ status: 'playing', stage: 0 })
+    expect(b.view.round!.you!.guesses).toHaveLength(7)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await b.say({ type: 'guess', round: 1, trackId: h.answer })
+    expect(b.view.phase).toBe('reveal')
+    expect(b.view.players.map((p) => p.score)).toEqual([1000, 600])
+  })
+
+  it('ends when time runs out, or for anyone trying every song', async () => {
+    const [a, b] = [await h.join('Ann'), await h.join('Bob')]
+    await startGame(a, settings)
+    for (let i = 0; i < MAX_GUESSES; i++) await b.say({ type: 'guess', round: 1, trackId: wrong() })
+    expect(b.view.round!.you!.status).toBe('failed')
+    expect(a.view.phase).toBe('playing')
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(a.view.phase).toBe('reveal')
+  })
+})
+
+describe('time per song', () => {
+  it('offers times that suit how the song plays', async () => {
+    const a = await h.join('Ann')
+    const set = async (patch: Partial<RoomView['settings']>) => {
+      await a.say({ type: 'settings', patch })
+      return a.view.settings.seconds
+    }
+    expect(await set({ seconds: 20 })).toBe(20)
+    expect(await set({ seconds: 90 })).toBe(90)
+    expect(await set({ seconds: 120 })).toBe(90)
+    expect(await set({ audio: 'host' })).toBe(30)
+    expect(await set({ seconds: 60 })).toBe(30) // longer than the preview
+    expect(await set({ seconds: 10 })).toBe(10)
+    expect(await set({ mode: 'choice' })).toBe(20)
+    expect(await set({ mode: 'type', audio: 'everyone' })).toBe(60)
+  })
+
+  it('replaces a time that is no longer offered in a saved room', async () => {
+    const a = await h.join('Ann')
+    h.saved.settings.seconds = 120
+    h.restart()
+    expect(a.view.settings.seconds).toBe(60)
   })
 })
 
@@ -686,7 +744,25 @@ describe('shared songs', () => {
     expect(h.saved.submissions.map((x) => x.name)).toEqual(['Ann'])
   })
 
+  it('has everyone but the picker type along to the host’s speaker', async () => {
+    const [a, b] = [await h.join('Ann'), await h.join('Bob')]
+    await startShared([[a, [song(1)]], [b, []]], { audio: 'host' })
+    expect(a.view.round!.you).toBeNull()
+    await guess(b, song(500))
+    expect(b.view.round!.you).toMatchObject({ status: 'playing', stage: 0 })
+    await guess(b, answerTrack())
+    expect(b.me.score).toBe(1000)
+  })
+
   describe('on one device', () => {
+    it('keeps the growing clips even if music was set to the host only', async () => {
+      const a = await h.join('Ann')
+      await startShared([[a, [song(1)]]], { audio: 'host', place: 'local' })
+      expect(a.view.round!.endsAt).toBeNull()
+      await guess(a, song(500))
+      expect(a.view.round!.you).toMatchObject({ status: 'playing', stage: 1 })
+    })
+
     it('has only the host guess, their own songs included, for a shared score', async () => {
       const [a, b] = [await h.join('Ann'), await h.join('Bob')]
       await startShared([[a, [song(1)]], [b, [song(2)]]], { place: 'local' })
