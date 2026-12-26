@@ -5,8 +5,8 @@ import data from '../data/hits.json'
 interface HitsFile {
   /** How many songs from the top of the list each difficulty uses. */
   counts: Record<Difficulty, number>
-  /** Biggest hits first: Deezer id, title, artist, cover image id. */
-  songs: [number, string, string, string][]
+  /** Biggest hits first: Deezer id, title, artists with the main one first, cover image id. */
+  songs: [number, string, string[], string][]
 }
 const { counts, songs } = data as unknown as HitsFile
 
@@ -15,10 +15,10 @@ let all: Track[] | undefined
 let byId: Map<string, Track> | undefined
 
 function allHits(): Track[] {
-  return (all ??= songs.map(([id, name, artist, cover]) => ({
+  return (all ??= songs.map(([id, name, artists, cover]) => ({
     id: `dz${id}`,
     name,
-    artists: [artist],
+    artists,
     albumArt: cover ? `https://cdn-images.dzcdn.net/images/cover/${cover}/250x250-000000-80-0-0.jpg` : undefined,
   })))
 }
